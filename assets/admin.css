@@ -1,0 +1,981 @@
+#nostalgie-wrap .nostalgie-title {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 0 0 0.5em;
+  line-height: 0;
+}
+#nostalgie-wrap .nostalgie-title img {
+  height: 40px;
+  width: auto;
+  pointer-events: none;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+#nostalgie-wrap .nostalgie-pill {
+  margin-bottom: 15px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #cf7c33;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  line-height: 1.4;
+  text-transform: uppercase;
+  user-select: none;
+}
+#nostalgie-wrap .nostalgie-import-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 1em;
+}
+#nostalgie-wrap .nostalgie-import-form.nostalgie-locked {
+  pointer-events: none;
+}
+#nostalgie-wrap .nostalgie-import-form.nostalgie-locked .nostalgie-source-tabs,
+#nostalgie-wrap .nostalgie-import-form.nostalgie-locked .nostalgie-source-pane > :not(#nostalgie-upload-progress) {
+  opacity: 0.55;
+}
+#nostalgie-wrap #nostalgie-zip-path {
+  font-family: monospace;
+}
+
+.nostalgie-delete-upload-prompt {
+  margin-top: 1em;
+  padding: 0.75em 1em;
+  background: #f0f0f1;
+  border: 1px solid #dcdcde;
+  border-radius: 3px;
+  max-width: 500px;
+}
+.nostalgie-delete-upload-prompt p {
+  margin-top: 0;
+}
+.nostalgie-delete-upload-prompt .button + .button {
+  margin-left: 0.5em;
+}
+
+#nostalgie-status .notice {
+  display: inline-block;
+  margin: 0;
+}
+
+.nostalgie-diagnostics .nostalgie-diag-table {
+  max-width: 800px;
+  margin-bottom: 1.5em;
+}
+.nostalgie-diagnostics .nostalgie-diag-table th {
+  width: 40%;
+  font-weight: 600;
+}
+.nostalgie-diagnostics .nostalgie-diag-value.is-ok {
+  color: #1b7e1b;
+}
+.nostalgie-diagnostics .nostalgie-diag-value.is-warn {
+  color: #b26b00;
+}
+.nostalgie-diagnostics .nostalgie-diag-value.is-error {
+  color: #a00;
+  font-weight: 600;
+}
+.nostalgie-diagnostics .nostalgie-diag-value.is-info {
+  color: #555;
+}
+.nostalgie-diagnostics .nostalgie-diag-note {
+  color: #777;
+  font-size: 12px;
+  margin-left: 0.25em;
+}
+
+.nostalgie-settings-tabs {
+  margin-bottom: 1.5em;
+}
+
+.nostalgie-account-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 900px;
+  margin: 0 0 1.5em;
+  padding: 0;
+  list-style: none;
+}
+
+.nostalgie-account-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 16px 16px 24px;
+  background: #fff;
+  border: 1px solid #c3c4c7;
+  border-radius: 4px;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
+  font-size: 14px;
+}
+.nostalgie-account-card .nostalgie-media-visibility {
+  max-width: 100%;
+}
+
+.nostalgie-account-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+@media screen and (max-width: 782px) {
+  .nostalgie-account-card-head .nostalgie-account-open {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
+.nostalgie-account-identity {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+  min-width: 0;
+}
+.nostalgie-account-identity strong {
+  font-size: 14px;
+}
+.nostalgie-account-identity .nostalgie-display-name {
+  color: #646970;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nostalgie-account-handle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nostalgie-account-badge {
+  padding: 3px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+.nostalgie-account-badge.is-public {
+  background: #edfaef;
+  color: #007017;
+}
+.nostalgie-account-badge.is-private {
+  background: #f0f0f1;
+  color: #50575e;
+}
+.nostalgie-account-badge:hover {
+  border-color: currentColor;
+}
+.nostalgie-account-badge:focus {
+  outline: 2px solid #2271b1;
+  outline-offset: 1px;
+}
+.nostalgie-account-badge[disabled] {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.nostalgie-account-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 13px;
+  color: #50575e;
+}
+
+.nostalgie-account-stat strong {
+  color: #1d2327;
+}
+
+.nostalgie-account-provenance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0;
+}
+
+.nostalgie-account-options {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-top: 12px;
+  border-top: 1px solid #f0f0f1;
+}
+
+.nostalgie-account-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.nostalgie-account-option-label {
+  flex: 0 0 120px;
+  font-weight: 600;
+}
+
+.nostalgie-account-option-control {
+  flex: 1 1 200px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.nostalgie-account-open {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+.nostalgie-account-open .button.dashicons-before {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.nostalgie-account-open .button.dashicons-before::before {
+  width: 18px;
+  height: 18px;
+  font-size: 18px;
+  line-height: 1;
+  vertical-align: initial;
+}
+
+.nostalgie-account-features .nostalgie-account-option-control {
+  display: block;
+}
+.nostalgie-account-features .nostalgie-account-option-control > :first-child {
+  margin-top: 0;
+}
+.nostalgie-account-features .nostalgie-toggle-row {
+  margin-top: 15px;
+}
+.nostalgie-account-features .nostalgie-subfeatures .nostalgie-toggle-row {
+  margin-top: 10px;
+}
+.nostalgie-account-features .nostalgie-subfeatures .nostalgie-toggle-row:first-child {
+  margin-top: 0;
+}
+.nostalgie-account-features .nostalgie-feature-hint {
+  margin: 4px 0 0;
+}
+
+.nostalgie-account-result:empty {
+  display: none;
+}
+
+.nostalgie-import-card {
+  border-style: dashed;
+  padding: 0;
+  gap: 0;
+  background: #fbfbfc;
+}
+.nostalgie-import-card.is-open .nostalgie-import-toggle {
+  flex-direction: row;
+  justify-content: flex-start;
+  min-height: 0;
+  padding: 14px 16px;
+  border-bottom: 1px solid #dcdcde;
+}
+.nostalgie-import-card.is-open .nostalgie-import-plus {
+  width: 28px;
+  height: 28px;
+  transform: rotate(45deg);
+}
+.nostalgie-import-card.is-open #nostalgie-status {
+  display: block;
+}
+.nostalgie-import-card #nostalgie-status {
+  display: none;
+  padding: 0 16px 16px;
+}
+
+.nostalgie-import-toggle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 120px;
+  padding: 16px;
+  border: 0;
+  background: none;
+  color: #646970;
+  cursor: pointer;
+}
+.nostalgie-import-toggle:hover, .nostalgie-import-toggle:focus-visible {
+  color: #2271b1;
+  background: #f6f7f7;
+}
+.nostalgie-import-toggle:hover .nostalgie-import-plus, .nostalgie-import-toggle:focus-visible .nostalgie-import-plus {
+  border-color: #2271b1;
+  background: #fff;
+}
+
+.nostalgie-import-plus {
+  position: relative;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
+  border: 1px solid #dcdcde;
+  border-radius: 50%;
+  background: #f0f0f1;
+  transition: transform 0.15s ease, width 0.15s ease, height 0.15s ease;
+}
+.nostalgie-import-plus::before, .nostalgie-import-plus::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: currentColor;
+}
+.nostalgie-import-plus::before {
+  width: 40%;
+  height: 2px;
+}
+.nostalgie-import-plus::after {
+  width: 2px;
+  height: 40%;
+}
+
+.nostalgie-import-body {
+  padding: 4px 16px 16px;
+}
+
+.nostalgie-row-menu-cell {
+  position: relative;
+}
+
+.nostalgie-row-menu-btn {
+  padding: 0 8px !important;
+  min-height: 30px;
+  line-height: 1;
+  font-size: 18px;
+  font-weight: bold;
+}
+
+.nostalgie-row-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 10;
+  margin-top: 2px;
+  min-width: 180px;
+  background: #fff;
+  border: 1px solid #c3c4c7;
+  border-radius: 3px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+  padding: 4px 0;
+}
+
+.nostalgie-row-menu-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 12px;
+  background: none;
+  border: 0;
+  font: inherit;
+  color: #b32d2e;
+  cursor: pointer;
+}
+.nostalgie-row-menu-item[hidden] {
+  display: none;
+}
+.nostalgie-row-menu-item:hover, .nostalgie-row-menu-item:focus {
+  background: #fbeaea;
+  outline: none;
+}
+
+.nostalgie-modal {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  align-items: center;
+  justify-content: center;
+}
+.nostalgie-modal:not([hidden]) {
+  display: flex;
+}
+
+.nostalgie-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.nostalgie-modal-panel {
+  position: relative;
+  max-width: 520px;
+  width: calc(100% - 40px);
+  background: #fff;
+  border-radius: 4px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+  padding: 20px 24px;
+}
+.nostalgie-modal-panel h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+.nostalgie-modal-panel code {
+  background: #f0f0f1;
+  padding: 1px 6px;
+  border-radius: 2px;
+  font-weight: 600;
+}
+
+.nostalgie-modal-warning {
+  border-left: 4px solid #b32d2e;
+  background: #fbeaea;
+  padding: 10px 14px;
+  margin: 0 0 16px;
+}
+.nostalgie-modal-warning p {
+  margin: 0 0 8px;
+}
+.nostalgie-modal-warning p:last-child {
+  margin-bottom: 0;
+}
+
+#nostalgie-delete-confirm {
+  width: 100%;
+  max-width: 320px;
+  margin-top: 6px;
+}
+
+.nostalgie-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 16px 0 0;
+}
+
+.nostalgie-delete-go {
+  background: #b32d2e !important;
+  border-color: #8a2122 !important;
+  color: #fff !important;
+}
+.nostalgie-delete-go:hover:not(:disabled) {
+  background: #8a2122 !important;
+  border-color: #6f1a1b !important;
+}
+.nostalgie-delete-go:disabled {
+  background: #e5b3b3 !important;
+  border-color: #d49a9a !important;
+  color: #fff !important;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.nostalgie-modal-panel-wide {
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 80px);
+}
+
+.nostalgie-disclosure {
+  overflow-y: auto;
+  margin: 4px -4px 0;
+  padding: 0 4px;
+}
+
+.nostalgie-disclosure-item {
+  border-left: 4px solid #c3c4c7;
+  background: #f6f7f7;
+  padding: 10px 14px;
+  margin: 0 0 10px;
+}
+.nostalgie-disclosure-item.is-warning {
+  border-left-color: #dba617;
+  background: #fcf9e8;
+}
+.nostalgie-disclosure-item h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.nostalgie-disclosure-item p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #50575e;
+}
+
+.nostalgie-thumbs-options p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+}
+.nostalgie-thumbs-options .description {
+  color: #777;
+  font-style: italic;
+}
+
+.nostalgie-thumbs-status {
+  margin: 12px 0 0;
+}
+.nostalgie-thumbs-status:empty {
+  display: none;
+}
+
+.nostalgie-thumbs-progress {
+  display: block;
+  width: 100%;
+  height: 12px;
+  margin: 10px 0 0;
+  appearance: none;
+  border: 0;
+  border-radius: 6px;
+  background: #e0e0e0;
+  overflow: hidden;
+}
+.nostalgie-thumbs-progress::-webkit-progress-bar {
+  background: #e0e0e0;
+  border-radius: 6px;
+}
+.nostalgie-thumbs-progress::-webkit-progress-value {
+  background: #2271b1;
+  border-radius: 6px;
+  transition: width 0.2s ease;
+}
+.nostalgie-thumbs-progress::-moz-progress-bar {
+  background: #2271b1;
+  border-radius: 6px;
+}
+
+.nostalgie-subfeatures {
+  margin: 6px 0 0 24px;
+  padding-left: 12px;
+  border-left: 2px solid #dcdcde;
+}
+.nostalgie-subfeatures.is-disabled {
+  opacity: 0.5;
+}
+
+.nostalgie-toggle-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.nostalgie-select-row select {
+  margin-left: 6px;
+}
+
+.nostalgie-pro-lead {
+  max-width: 640px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #50575e;
+}
+
+.nostalgie-pro-holdings {
+  max-width: 640px;
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #1d2327;
+}
+
+.nostalgie-pro-points {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 32px;
+  max-width: 860px;
+  margin: 20px 0 24px;
+}
+@media (max-width: 782px) {
+  .nostalgie-pro-points {
+    grid-template-columns: 1fr;
+  }
+}
+
+.nostalgie-pro-point h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 4px;
+  font-size: 14px;
+}
+.nostalgie-pro-point h3 .dashicons {
+  color: #2271b1;
+}
+.nostalgie-pro-point p {
+  margin: 0;
+  color: #50575e;
+  line-height: 1.6;
+}
+
+.nostalgie-pro-shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin: 0 0 24px;
+}
+.nostalgie-pro-shots figure {
+  margin: 0;
+  max-width: 320px;
+}
+.nostalgie-pro-shots img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid #dcdcde;
+  border-radius: 4px;
+}
+.nostalgie-pro-shots figcaption {
+  margin-top: 6px;
+  color: #646970;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.nostalgie-pro-cta {
+  margin: 24px 0 8px;
+}
+
+.nostalgie-pro-note {
+  max-width: 640px;
+  margin: 8px 0 24px;
+  color: #646970;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.nostalgie-import-welcome {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 18px;
+  padding: 12px 14px;
+  background: #f0f6fc;
+  border: 1px solid #c5d9ed;
+  border-left: 4px solid #2271b1;
+  border-radius: 3px;
+}
+.nostalgie-import-welcome p {
+  margin: 0;
+}
+
+.nostalgie-import-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 28px 0 6px;
+  font-size: 15px;
+}
+.nostalgie-import-heading .dashicons {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  font-size: 20px;
+  color: #50575e;
+}
+
+.nostalgie-section-heading {
+  margin-top: 24px;
+}
+
+.nostalgie-source-tabs {
+  margin-bottom: 0;
+}
+
+.nostalgie-source-pane {
+  margin: 14px 0 4px;
+}
+
+#nostalgie-date-range-fields {
+  display: flex;
+  gap: 14px;
+  margin-top: 8px;
+}
+#nostalgie-date-range-fields label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.nostalgie-stream-port-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.nostalgie-inline-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#nostalgie-stream-port-verify {
+  margin-top: 8px;
+}
+
+#nostalgie-stream-port-save {
+  margin-top: 8px;
+  margin-left: 6px;
+}
+
+#nostalgie-stream-port-result,
+#nostalgie-accounts-result,
+#nostalgie-features-result {
+  max-width: 46em;
+}
+#nostalgie-stream-port-result .notice,
+#nostalgie-accounts-result .notice,
+#nostalgie-features-result .notice {
+  margin: 12px 0 0;
+}
+
+.nostalgie-prereqs {
+  list-style: disc;
+  margin: 0.5em 0 1.5em 2em;
+  max-width: 46em;
+  color: #50575e;
+}
+.nostalgie-prereqs li {
+  margin-bottom: 0.4em;
+}
+
+#nostalgie-file {
+  max-width: 100%;
+  padding: 4px 10px 4px 4px;
+  border: 1px solid #8c8f94;
+  border-radius: 4px;
+  background: #fff;
+  color: #2c3338;
+  font-size: 13px;
+  line-height: 2;
+  cursor: pointer;
+}
+#nostalgie-file:focus {
+  border-color: #2271b1;
+  box-shadow: 0 0 0 1px #2271b1;
+  outline: 2px solid transparent;
+}
+#nostalgie-file::file-selector-button {
+  margin-right: 10px;
+  padding: 0 10px;
+  min-height: 28px;
+  border: 1px solid #2271b1;
+  border-radius: 3px;
+  background: #f6f7f7;
+  color: #2271b1;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 2;
+  cursor: pointer;
+}
+#nostalgie-file::file-selector-button:hover {
+  background: #f0f0f1;
+  border-color: #0a4b78;
+  color: #0a4b78;
+}
+#nostalgie-file::file-selector-button:active {
+  background: #f0f0f1;
+  border-color: #8c8f94;
+  color: #2c3338;
+}
+
+.nostalgie-bar-wrap {
+  margin-top: 10px;
+}
+
+.nostalgie-bar {
+  background: #ddd;
+  border-radius: 3px;
+  height: 16px;
+  width: 400px;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.nostalgie-bar-fill {
+  background: #2271b1;
+  height: 16px;
+  width: 0;
+  transition: width 0.2s ease;
+}
+
+.nostalgie-bar-label {
+  margin: 0.4em 0 0;
+  color: #555;
+}
+
+.nostalgie-browser {
+  max-width: 640px;
+}
+
+.nostalgie-browser-path {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.nostalgie-browser-path input {
+  flex: 1;
+}
+
+.nostalgie-browser-list {
+  margin: 0;
+  border: 1px solid #c3c4c7;
+  border-radius: 4px;
+  background: #fff;
+  max-height: 320px;
+  overflow: auto;
+}
+.nostalgie-browser-list li {
+  margin: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid #f0f0f1;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nostalgie-browser-list li:last-child {
+  border-bottom: 0;
+}
+.nostalgie-browser-list li:hover {
+  background: #f6f7f7;
+}
+.nostalgie-browser-list .nostalgie-zip.selected {
+  background: #e5f0fa;
+  font-weight: 600;
+}
+.nostalgie-browser-list .nostalgie-zip-size {
+  color: #777;
+  font-weight: 400;
+  font-size: 12px;
+}
+.nostalgie-browser-list .nostalgie-browser-empty,
+.nostalgie-browser-list .nostalgie-browser-loading {
+  color: #777;
+  cursor: default;
+}
+.nostalgie-browser-list .nostalgie-browser-empty:hover,
+.nostalgie-browser-list .nostalgie-browser-loading:hover {
+  background: transparent;
+}
+
+.nostalgie-browser-selected {
+  margin: 8px 0 0;
+}
+
+.nostalgie-avatar-button {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  line-height: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.nostalgie-avatar-button:hover .nostalgie-avatar-disk {
+  box-shadow: 0 0 0 2px #2271b1;
+}
+.nostalgie-avatar-button:focus-visible {
+  outline: 2px solid #2271b1;
+  outline-offset: 2px;
+}
+
+.nostalgie-avatar-disk {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #2271b1;
+  color: #fff;
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1;
+  text-transform: uppercase;
+  user-select: none;
+}
+.nostalgie-avatar-disk img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.nostalgie-info-note {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: 4px;
+  font-weight: 400;
+  font-size: 13px;
+  color: #646970;
+}
+
+.nostalgie-diag-table th .nostalgie-info-note {
+  margin-left: 6px;
+}
+
+.nostalgie-info-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: #787c82;
+  line-height: 1;
+}
+.nostalgie-info-trigger:hover, .nostalgie-info-trigger:focus, .nostalgie-info-trigger[aria-expanded=true] {
+  color: #2271b1;
+  outline: none;
+}
+.nostalgie-info-trigger .dashicons {
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+}
+
+.nostalgie-info-popover {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  left: 0;
+  margin-top: 6px;
+  width: 280px;
+  max-width: 80vw;
+  background: #fff;
+  border: 1px solid #c3c4c7;
+  border-radius: 4px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: #3c434a;
+  white-space: normal;
+  text-align: left;
+}

@@ -1,0 +1,33 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "nostalgie/media",
+	"version": "0.14.1-48",
+	"title": "Nostalgie Media",
+	"category": "media",
+	"icon": "format-gallery",
+	"description": "Show media from your imported Instagram archive: a whole post or carousel, or just some of its items. Pick it visually; no ids to look up.",
+	"keywords": [ "instagram", "nostalgie", "media", "carousel" ],
+	"textdomain": "nostalgie",
+	"attributes": {
+		"id": { "type": "string", "default": "" },
+		"post": { "type": "string", "default": "" },
+		"account": { "type": "string", "default": "" },
+		"layout": { "type": "string", "default": "carousel" },
+		"size": { "type": "string", "default": "" },
+		"width": { "type": "string", "default": "" },
+		"height": { "type": "string", "default": "" },
+		"aspect": { "type": "string", "default": "" },
+		"scale": { "type": "string", "default": "" },
+		"alt": { "type": "string", "default": "" },
+		"autoplay": { "type": "boolean", "default": false },
+		"muted": { "type": "boolean", "default": false },
+		"loop": { "type": "boolean", "default": false },
+		"controls": { "type": "boolean", "default": true }
+	},
+	"supports": {
+		"html": false,
+		"align": [ "left", "center", "right", "wide", "full" ]
+	},
+	"editorScript": "file:./index.js"
+}
