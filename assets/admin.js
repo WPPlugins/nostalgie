@@ -811,7 +811,7 @@ jQuery( function ( $ ) {
 		setImportOpen( ! $( this ).closest( '.nostalgie-import-card' ).hasClass( 'is-open' ) );
 	} );
 
-	// Account card → Media access. Auto-saves on change like the feature flags,
+	// Account card → Media Library access. Auto-saves on change like the feature flags,
 	// and reports into its own card. The sentence comes back from PHP (it names
 	// the level, which is translated there); only the failure fallback lives
 	// here, where there is nothing to name.
@@ -833,7 +833,7 @@ jQuery( function ( $ ) {
 			if ( ! res.success ) {
 				$sel.val( previous );
 				showInlineNotice( accountResult( username ), 'error',
-					serverMsg( res, 'Failed to update media access for @' + username + '.' ) );
+					serverMsg( res, 'Failed to update Media Library access for @' + username + '.' ) );
 				return;
 			}
 			// Correct the control to what was stored: an unknown value is
@@ -843,7 +843,7 @@ jQuery( function ( $ ) {
 		} )
 		.fail( function () {
 			$sel.val( previous ).prop( 'disabled', false );
-			showInlineNotice( accountResult( username ), 'error', 'Failed to update media access for @' + username + '.' );
+			showInlineNotice( accountResult( username ), 'error', 'Failed to update Media Library access for @' + username + '.' );
 		} );
 	} );
 

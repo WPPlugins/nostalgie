@@ -249,6 +249,14 @@ class CLI extends \WP_CLI_Command {
 	 *   - video
 	 * ---
 	 *
+	 * [--types=<formats>]
+	 * : Only import posts of these formats, a comma-separated subset of
+	 *   photo, video, carousel, story, reel (default: all). A post's format is
+	 *   its cardinality (more than one item is a carousel) then its media type.
+	 *   Comments and message threads have no format and are unaffected. Distinct
+	 *   from --media-type, which selects by image/video: --types=photo,carousel
+	 *   imports single photos and carousels but not stories or reels.
+	 *
 	 * [--yes]
 	 * : Skip the confirmation prompt.
 	 *
@@ -263,6 +271,7 @@ class CLI extends \WP_CLI_Command {
 	 *   wp nostalgie import ~/export.zip
 	 *   wp nostalgie import ~/export.zip --since=2021-01-01 --until=2023-08-03
 	 *   wp nostalgie import ~/export.zip --media-type=video
+	 *   wp nostalgie import ~/export.zip --types=photo,carousel
 	 *
 	 * @when after_wp_load
 	 */
@@ -273,6 +282,20 @@ class CLI extends \WP_CLI_Command {
 		if ( $media_type !== null && $media_type !== 'image' && $media_type !== 'video' ) {
 			/* translators: %s: the invalid --media-type value the user passed */
 			\WP_CLI::error( sprintf( __( 'Invalid --media-type: %s. Must be "image" or "video".', 'nostalgie' ), $media_type ) );
+		}
+
+		$types = [];
+		if ( isset( $assoc_args['types'] ) ) {
+			$types   = array_values( array_filter( array_map( 'trim', explode( ',', (string) $assoc_args['types'] ) ) ) );
+			$invalid = array_diff( $types, Importer::IMPORT_FORMATS );
+			if ( $invalid ) {
+				\WP_CLI::error( sprintf(
+					/* translators: 1: the invalid --types value(s), 2: the list of accepted formats */
+					__( 'Invalid --types value(s): %1$s. Choose from: %2$s.', 'nostalgie' ),
+					implode( ', ', $invalid ),
+					implode( ', ', Importer::IMPORT_FORMATS )
+				) );
+			}
 		}
 
 
@@ -330,7 +353,7 @@ class CLI extends \WP_CLI_Command {
 		};
 
 		try {
-			$result = Importer::run( $zip_path, $on_progress, $since, $until, $media_type );
+			$result = Importer::run( $zip_path, $on_progress, $since, $until, $media_type, $types );
 		} catch ( \RuntimeException $e ) {
 			\WP_CLI::error( $e->getMessage() );
 		}

@@ -317,7 +317,7 @@ class Admin {
 			'tier'    => $tier,
 			'message' => sprintf(
 				/* translators: 1: account username, 2: media access level, e.g. "Editors" */
-				__( 'Media access for @%1$s is now %2$s.', 'nostalgie' ),
+				__( 'Media Library access for @%1$s is now %2$s.', 'nostalgie' ),
 				$username,
 				MediaVisibility::tiers()[ $tier ]
 			),
@@ -528,7 +528,7 @@ class Admin {
 	 * but never served anywhere, so counting them would describe an unreachable
 	 * screen).
 	 *
-	 * @return array<string,array{posts:int,stories:int,media:int,comments:int,threads:int,first:int,last:int}>
+	 * @return array<string,array{posts:int,reels:int,stories:int,media:int,comments:int,threads:int,first:int,last:int}>
 	 */
 	private static function account_stats(): array {
 		global $wpdb;
@@ -540,6 +540,7 @@ class Admin {
 
 		$blank = [
 			'posts'    => 0,
+			'reels'    => 0,
 			'stories'  => 0,
 			'media'    => 0,
 			'comments' => 0,
@@ -548,9 +549,12 @@ class Admin {
 			'last'     => 0,
 		];
 
+		// posts/reels/stories are disjoint (they partition `format`), so the card
+		// shows three sibling counts rather than a total with two subsets of it.
 		$rows = $wpdb->get_results( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom nostalgie table with no core API; values are bound via prepare(), and this admin/CLI/import query is intentionally uncached
 			"SELECT account,
-			        COUNT(*) AS posts,
+			        SUM(format NOT IN ('story', 'reel')) AS posts,
+			        SUM(format = 'reel') AS reels,
 			        SUM(format = 'story') AS stories,
 			        MIN(NULLIF(taken_at, 0)) AS first_at,
 			        MAX(taken_at) AS last_at
@@ -560,6 +564,7 @@ class Admin {
 		foreach ( $rows as $row ) {
 			$stats[ $row->account ] = array_merge( $blank, [
 				'posts'   => (int) $row->posts,
+				'reels'   => (int) $row->reels,
 				'stories' => (int) $row->stories,
 				'first'   => (int) $row->first_at,
 				'last'    => (int) $row->last_at,
@@ -767,6 +772,8 @@ class Admin {
 								$figures = [
 									/* translators: %s: number of imported posts */
 									[ 'posts', _n( '%s post', '%s posts', (int) ( $stat['posts'] ?? 0 ), 'nostalgie' ) ],
+									/* translators: %s: number of imported reels */
+									[ 'reels', _n( '%s reel', '%s reels', (int) ( $stat['reels'] ?? 0 ), 'nostalgie' ) ],
 									/* translators: %s: number of imported stories */
 									[ 'stories', _n( '%s story', '%s stories', (int) ( $stat['stories'] ?? 0 ), 'nostalgie' ) ],
 									/* translators: %s: number of imported media files */
@@ -779,6 +786,11 @@ class Admin {
 								foreach ( $figures as list( $key, $template ) ) :
 									$value = (int) ( $stat[ $key ] ?? 0 );
 									if ( in_array( $key, [ 'stories', 'comments', 'threads' ], true ) ) {
+										continue;
+									}
+									// A kind with nothing imported is dropped, never shown
+									// as a "0 posts" that reads as "you have none".
+									if ( $value <= 0 ) {
 										continue;
 									}
 									?>
@@ -831,7 +843,7 @@ class Admin {
 								<div class="nostalgie-account-option">
 									<span class="nostalgie-account-option-label"><?php esc_html_e( 'Authorization', 'nostalgie' ); ?></span>
 									<span class="nostalgie-account-option-control">
-										<label for="nostalgie-media-vis-<?php echo esc_attr( $username ); ?>"><?php esc_html_e( 'Media access', 'nostalgie' ); ?></label>
+										<label for="nostalgie-media-vis-<?php echo esc_attr( $username ); ?>"><?php esc_html_e( 'Media Library access', 'nostalgie' ); ?></label>
 										<select id="nostalgie-media-vis-<?php echo esc_attr( $username ); ?>"
 										        class="nostalgie-media-visibility"
 										        data-username="<?php echo esc_attr( $username ); ?>"
@@ -1418,7 +1430,7 @@ class Admin {
 			[
 				'icon'  => 'dashicons-archive',
 				'title' => __( 'Stories and messages', 'nostalgie' ),
-				'body'  => __( 'Your stories and messages sit in the same archive file. Pro imports them alongside your posts.', 'nostalgie' ),
+				'body'  => __( 'Your export already contains them. Pro imports them alongside your posts.', 'nostalgie' ),
 			],
 			[
 				'icon'  => 'dashicons-search',
@@ -1437,8 +1449,8 @@ class Admin {
 			],
 			[
 				'icon'  => 'dashicons-groups',
-				'title' => __( 'Every account, kept apart', 'nostalgie' ),
-				'body'  => __( 'Import as many accounts as you have, each with its own feed, private or public as you choose.', 'nostalgie' ),
+				'title' => __( 'A feed per account', 'nostalgie' ),
+				'body'  => __( 'Every account you import gets its own feed, public or private as you choose.', 'nostalgie' ),
 			],
 		];
 		?>
@@ -1510,7 +1522,7 @@ class Admin {
 		// promising a self-filling map would be an unkept promise on first load.
 		?>
 		<p class="nostalgie-pro-note">
-			<?php esc_html_e( 'Upgrading keeps everything you have already imported, in the same tables. Run the import once more afterwards and the stories, messages and coordinates still in the ZIP fill in around it. Every account starts private, so nothing reaches a visitor until you say so.', 'nostalgie' ); ?>
+			<?php esc_html_e( 'Upgrading keeps everything you have already imported. Run the import once more afterwards and the stories, messages and coordinates still in the ZIP fill in around it. Every account starts private, so nothing reaches a visitor until you say so.', 'nostalgie' ); ?>
 		</p>
 		<?php
 	}
@@ -1523,7 +1535,12 @@ class Admin {
 	 */
 	private static function pro_pitch_holdings(): string {
 		$stats = self::account_stats();
-		$posts = (int) array_sum( array_column( $stats, 'posts' ) );
+		// Every imported item, since posts/reels/stories are disjoint counts.
+		$posts = (int) array_sum( array_merge(
+			array_column( $stats, 'posts' ),
+			array_column( $stats, 'reels' ),
+			array_column( $stats, 'stories' )
+		) );
 		if ( $posts < 1 ) {
 			return '';
 		}

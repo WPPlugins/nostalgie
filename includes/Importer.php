@@ -6,6 +6,9 @@ class Importer {
 	const BATCH_SIZE = 5;
 	const JOB_TTL    = 3600;
 
+	/** The post `format` values a `--types`/import type filter may name; '' set = "every format". */
+	const IMPORT_FORMATS = [ 'photo', 'video', 'carousel', 'story', 'reel' ];
+
 	/** Wall clock one batch aims to spend; a fixed item COUNT alone would walk a slow host into max_execution_time. */
 	const BATCH_BUDGET = 20.0;
 
@@ -24,7 +27,8 @@ class Importer {
 	const PLACE_DESCRIPTION_LIMIT_DEFAULT = 300;
 
 	protected static string $account          = '';
-	protected static int    $export_format    = 0;
+	/** @var array{ generation: int, posts_json_geo: bool }|array{} ExportFormat::detect() struct; the mapper reads its per-axis capabilities. */
+	protected static array  $export_format    = [];
 
 	// -------------------------------------------------------------------------
 	// CLI entry point
@@ -34,7 +38,7 @@ class Importer {
 	 * @param callable|null $on_progress  fn( int $processed, int $total )
 	 * @return array{ processed: int, total: int }
 	 */
-	public static function run( string $zip_path, ?callable $on_progress = null, ?int $since = null, ?int $until = null, ?string $media_type = null ): array {
+	public static function run( string $zip_path, ?callable $on_progress = null, ?int $since = null, ?int $until = null, ?string $media_type = null, array $types = [] ): array {
 		$schema_migrated = Schema::ensure_current();
 
 
@@ -56,7 +60,7 @@ class Importer {
 		static::$export_format = ExportFormat::detect( $zip );
 		static::upsert_account( $account_data );
 
-		$build   = self::build_queue( $zip, $since, $until, $media_type );
+		$build   = self::build_queue( $zip, $since, $until, $media_type, $types );
 		$queue   = $build['queue'];
 		$skipped = $build['skipped'];
 		$zip->close();
@@ -756,10 +760,36 @@ class Importer {
 		};
 	}
 
+	/** The post-level `format` of a media array: CARDINALITY first (>1 → carousel), then extension. The single writer of this rule; import_post and the type filter both read it so they cannot disagree. */
+	public static function post_format( array $media_items ): string {
+		return count( $media_items ) > 1
+			? 'carousel'
+			: ( self::is_video_uri( $media_items[0]['uri'] ?? '' ) ? 'video' : 'photo' );
+	}
+
+	/**
+	 * PRE: $types is a subset of IMPORT_FORMATS, or [] for "every format".
+	 * POST: true when the queue item's post-format is wanted. Comments and
+	 * threads have no format and always pass: they are governed by the
+	 * archive-depth boundary and --include-messages, not by this filter.
+	 */
+	public static function type_wanted( array $item, array $types ): bool {
+		if ( ! $types ) {
+			return true;
+		}
+		$format = match ( $item['type'] ) {
+			'reel'  => 'reel',
+			'story' => 'story',
+			'post'  => self::post_format( $item['data']['media'] ?? [] ),
+			default => null,
+		};
+		return $format === null || in_array( $format, $types, true );
+	}
+
 	/**
 	 * @return array{ queue: array, skipped: array{ stories: int, threads: int, comments: int } }
 	 */
-	private static function build_queue( \ZipArchive $zip, ?int $since = null, ?int $until = null, ?string $media_type = null ): array {
+	private static function build_queue( \ZipArchive $zip, ?int $since = null, ?int $until = null, ?string $media_type = null, array $types = [] ): array {
 		$queue    = [];
 		$filtered = ( $since !== null || $until !== null );
 
@@ -776,7 +806,7 @@ class Importer {
 			if ( $posts_json === false ) {
 				break;
 			}
-			foreach ( json_decode( $posts_json, true ) ?? [] as $post ) {
+			foreach ( self::normalize_post_list( json_decode( $posts_json, true ) ) as $post ) {
 				$ts = (int) ( $post['creation_timestamp'] ?? ( $post['media'][0]['creation_timestamp'] ?? 0 ) );
 				if ( $filtered && $ts > 0 && ! self::in_date_range( $ts, $since, $until ) ) {
 					continue;
@@ -799,7 +829,7 @@ class Importer {
 		$archived_json = $zip->getFromName( 'your_instagram_activity/media/archived_posts.json' );
 		if ( $archived_json ) {
 			$archived = json_decode( $archived_json, true ) ?? [];
-			foreach ( $archived['ig_archived_post_media'] ?? [] as $post ) {
+			foreach ( self::normalize_post_list( $archived['ig_archived_post_media'] ?? [] ) as $post ) {
 				$ts = (int) ( $post['creation_timestamp'] ?? ( $post['media'][0]['creation_timestamp'] ?? 0 ) );
 				if ( $filtered && $ts > 0 && ! self::in_date_range( $ts, $since, $until ) ) {
 					continue;
@@ -819,11 +849,63 @@ class Importer {
 			}
 		}
 
+		// Reels are published media like posts, not archive extras: both editions.
+		$queue = array_merge( $queue, self::queue_reels( $zip, $since, $until, $media_type ) );
+
 		$skipped = self::count_archive_extras( $zip );
+
+		// Post-format filter (--types): drop post/story/reel items of an unwanted
+		// format, once every source has contributed. Comments and threads have no
+		// format and pass through. Before weighting, so progress reflects only
+		// what will import.
+		if ( $types ) {
+			$queue = array_values( array_filter( $queue, static fn( $i ) => self::type_wanted( $i, $types ) ) );
+		}
 
 		self::assign_progress_weights( $queue );
 
 		return [ 'queue' => $queue, 'skipped' => $skipped, 'total_weight' => array_sum( array_column( $queue, 'weight' ) ) ];
+	}
+
+	/**
+	 * PRE: $decoded is json_decode of posts_1.json or of an `ig_archived_post_media`
+	 * value. A single-post account exports either as the bare post OBJECT
+	 * `{ media: [...] }`, not a one-element array.
+	 * POST: a list of post objects. A post object has a top-level `media` key and
+	 * a list does not, so that key tells them apart: the lone object is wrapped.
+	 */
+	private static function normalize_post_list( mixed $decoded ): array {
+		if ( ! is_array( $decoded ) ) {
+			return [];
+		}
+		return isset( $decoded['media'] ) ? [ $decoded ] : $decoded;
+	}
+
+	/**
+	 * PRE: reels.json is `{ ig_reels_media: [ { media: [ <reel> ] } ] }`.
+	 * POST: one queue item per reel, under the same date/media-type filters as the posts loop.
+	 */
+	private static function queue_reels( \ZipArchive $zip, ?int $since, ?int $until, ?string $media_type ): array {
+		$json = $zip->getFromName( 'your_instagram_activity/media/reels.json' );
+		if ( ! $json ) {
+			return [];
+		}
+
+		$filtered = ( $since !== null || $until !== null );
+		$queue    = [];
+		foreach ( ( json_decode( $json, true ) ?? [] )['ig_reels_media'] ?? [] as $group ) {
+			foreach ( $group['media'] ?? [] as $reel ) {
+				$ts = (int) ( $reel['creation_timestamp'] ?? 0 );
+				if ( $filtered && $ts > 0 && ! self::in_date_range( $ts, $since, $until ) ) {
+					continue;
+				}
+				if ( ! self::media_type_matches( self::is_video_uri( $reel['uri'] ?? '' ), $media_type ) ) {
+					continue;
+				}
+				$queue[] = [ 'type' => 'reel', 'data' => $reel ];
+			}
+		}
+		return $queue;
 	}
 
 	/**
@@ -907,6 +989,10 @@ class Importer {
 			self::import_post( $zip, $item );
 			return;
 		}
+		if ( $item['type'] === 'reel' ) {
+			self::import_reel( $zip, $item );
+			return;
+		}
 	}
 
 	protected static function import_post( \ZipArchive $zip, array $item ): void {
@@ -924,7 +1010,7 @@ class Importer {
 		$first_uri  = $media_items[0]['uri'] ?? '';
 		$source_uri = basename( $first_uri );
 		$count      = count( $media_items );
-		$format     = $count > 1 ? 'carousel' : ( self::is_video_uri( $first_uri ) ? 'video' : 'photo' );
+		$format     = self::post_format( $media_items );
 
 		if ( static::post_exists( static::$account, $source_uri ) ) {
 			// Enrich-by-reimport. Place before location: the tagged place name
@@ -1022,6 +1108,74 @@ class Importer {
 		static::apply_location( $post_id, $location ?: ( $item['extra_geo'] ?? null ) );
 	}
 
+	/**
+	 * PRE: $item['data'] is one reels.json `ig_reels_media[].media[]` element.
+	 * POST: one nostalgie_posts row (format='reel') and its single video media
+	 * row. A reel has no posts.json entry, so no hashtag/place/geo overlay applies.
+	 */
+	protected static function import_reel( \ZipArchive $zip, array $item ): void {
+		global $wpdb;
+
+		$data       = $item['data'];
+		$uri        = $data['uri'] ?? '';
+		$source_uri = basename( $uri );
+		$timestamp  = (int) ( $data['creation_timestamp'] ?? time() );
+		$caption    = self::decode( $data['title'] ?? '' ) ?: gmdate( 'Y-m-d', $timestamp );
+
+		if ( static::reel_exists( static::$account, $source_uri ) ) {
+			return;
+		}
+
+		$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table, no core API
+			$wpdb->prefix . 'nostalgie_posts',
+			[
+				'account'    => static::$account,
+				'caption'    => $caption,
+				'taken_at'   => $timestamp,
+				'archived'   => 0,
+				'format'     => 'reel',
+				'source_app' => $data['cross_post_source']['source_app'] ?? '',
+				'source_uri' => $source_uri,
+			],
+			[ '%s', '%s', '%d', '%d', '%s', '%s', '%s' ]
+		);
+
+		$post_id = (int) $wpdb->insert_id;
+		if ( ! $post_id ) {
+			return;
+		}
+
+		foreach ( self::extract_hashtags( $caption ) as $tag ) {
+			$hashtag_id = self::get_or_create_hashtag( $tag );
+			$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table, no core API
+				$wpdb->prefix . 'nostalgie_post_hashtags',
+				[ 'post_id' => $post_id, 'hashtag_id' => $hashtag_id ],
+				[ '%d', '%d' ]
+			);
+		}
+
+		$attachment_id = static::sideload_from_zip( $zip, $uri, $caption, $timestamp );
+		$dims          = $attachment_id ? wp_get_attachment_metadata( $attachment_id ) : [];
+		static::tag_media( $attachment_id, 'reel', false );
+
+		$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom table, no core API
+			$wpdb->prefix . 'nostalgie_post_media',
+			[
+				'post_id'       => $post_id,
+				'attachment_id' => $attachment_id,
+				'uri'           => $uri,
+				'type'          => self::is_video_uri( $uri ) ? 'video' : 'photo',
+				'sort_order'    => 0,
+				'width'         => $dims['width'] ?? null,
+				'height'        => $dims['height'] ?? null,
+			],
+			[ '%d', '%d', '%s', '%s', '%d', '%d', '%d' ]
+		);
+
+		$location = null;
+		static::apply_location( $post_id, $location );
+	}
+
 	/** Invariant: the single writer for location_lat/location_lng — do not add a second one. */
 	protected static function apply_location( int $post_id, ?array $location ): void {
 	}
@@ -1035,6 +1189,18 @@ class Importer {
 		$posts_table = $wpdb->prefix . 'nostalgie_posts';
 		return (bool) $wpdb->get_var( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom nostalgie table with no core API; values are bound via prepare(), and this admin/CLI/import query is intentionally uncached
 			'SELECT id FROM %i WHERE account = %s AND source_uri = %s',
+			$posts_table,
+			$account,
+			$source_uri
+		) );
+	}
+
+	/** Format-scoped like story_exists: a reel dedups on (account, source_uri, format='reel'), the table's UNIQUE KEY. */
+	protected static function reel_exists( string $account, string $source_uri ): bool {
+		global $wpdb;
+		$posts_table = $wpdb->prefix . 'nostalgie_posts';
+		return (bool) $wpdb->get_var( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- custom nostalgie table with no core API; values are bound via prepare(), and this admin/CLI/import query is intentionally uncached
+			"SELECT id FROM %i WHERE account = %s AND source_uri = %s AND format = 'reel'",
 			$posts_table,
 			$account,
 			$source_uri
@@ -1296,7 +1462,7 @@ class Importer {
 			$account['is_public'],
 			static::current_user_id(),
 			$account['imported_at'],
-			static::$export_format
+			static::$export_format['generation'] ?? 0
 		) );
 	}
 

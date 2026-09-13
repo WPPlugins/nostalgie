@@ -45,7 +45,7 @@ class Features {
 		'taggings'        => false,
 		'altcha'          => false,
 		'default_filter'  => '',
-		'grid_columns'    => 0,
+		'grid_columns'    => 3,
 		'date_range'      => false,
 		'min_date'        => '',
 		'max_date'        => '',
@@ -55,7 +55,7 @@ class Features {
 	 * Valid `default_filter` values, mirroring the feed type menu (app.ts
 	 * `typeOptions`). Keep in sync: a value outside this list normalizes to `''`.
 	 */
-	const DEFAULT_FILTER_OPTIONS = [ '', '!story', 'photo', 'video', 'carousel', 'story' ];
+	const DEFAULT_FILTER_OPTIONS = [ '', '!story', 'photo', 'video', 'carousel', 'story', 'reel' ];
 
 	/**
 	 * `grid_columns` is either `0` (grid off) or a count in this inclusive range

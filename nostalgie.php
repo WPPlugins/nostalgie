@@ -3,7 +3,7 @@
  * Plugin Name: Nostalgie
  * Plugin URI: https://nostalgie.io
  * Description: Import your Instagram data export into WordPress with posts, captions, dates and emoji intact, and every media file kept private on your own site.
- * Version: 1.4.5
+ * Version: 1.4.7
  * Requires at least: 6.3
  * Requires PHP: 8.0
  * Author: Derek Muico
@@ -42,7 +42,7 @@ if ( defined( 'NOSTALGIE_VERSION' ) ) {
 // sibling loads second.
 define( 'NOSTALGIE_LOADED_FROM', plugin_basename( __FILE__ ) );
 
-define( 'NOSTALGIE_VERSION', '1.4.5' );
+define( 'NOSTALGIE_VERSION', '1.4.7' );
 define( 'NOSTALGIE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'NOSTALGIE_URL', plugin_dir_url( __FILE__ ) );
 // Override in wp-config.php before activation; change requires `wp rewrite flush`.
@@ -122,31 +122,35 @@ function nostalgie_maybe_upgrade(): void {
 add_action( 'init', 'nostalgie_maybe_upgrade', 99 );
 
 
-// Base admin + import hooks.
-add_action( 'admin_menu', [ 'Nostalgie\Admin', 'add_menu' ] );
-// "Settings" link on the Plugins screen row; keyed on plugin_basename(__FILE__)
-// so it attaches under whichever folder this edition installs in.
-add_filter(
-	'plugin_action_links_' . plugin_basename( __FILE__ ),
-	[ 'Nostalgie\Admin', 'filter_action_links' ]
-);
-add_action( 'admin_enqueue_scripts', [ 'Nostalgie\Admin', 'enqueue_assets' ] );
-add_action( 'admin_enqueue_scripts', [ 'Nostalgie\MediaLibrary', 'enqueue_media_assets' ] );
-add_action( 'wp_ajax_nostalgie_import', [ 'Nostalgie\Importer', 'handle_ajax' ] );
-add_action( 'wp_ajax_nostalgie_upload_chunk', [ 'Nostalgie\Importer', 'handle_upload_chunk' ] );
-add_action( 'wp_ajax_nostalgie_upload_probe', [ 'Nostalgie\Importer', 'handle_upload_probe' ] );
-add_action( 'wp_ajax_nostalgie_delete_upload', [ 'Nostalgie\Importer', 'handle_delete_upload' ] );
-add_action( 'wp_ajax_nostalgie_browse', [ 'Nostalgie\Importer', 'handle_browse' ] );
-add_action( 'wp_ajax_nostalgie_generate_thumbnails', [ 'Nostalgie\Admin', 'generate_thumbnails' ] );
-// Every edition; over admin-ajax (Schema::clear_account) so it needs no REST route.
-add_action( 'wp_ajax_nostalgie_delete_account', [ 'Nostalgie\Admin', 'delete_account' ] );
-// Every edition (governs the Media Library + block picker); over admin-ajax.
-add_action( 'wp_ajax_nostalgie_save_media_visibility', [ 'Nostalgie\Admin', 'save_media_visibility' ] );
-
-// Admin-only: a raw uploads <img> 403s under MediaGuard's deny rule, so previews
-// route through the gated endpoint instead. Front-end/REST already use signed
-// URLs and must not be touched here.
+// Base admin + import wiring. Registered only in admin context: admin screens
+// and admin-ajax are both is_admin(), and no front-end request dispatches a
+// wp_ajax_ action or renders an admin screen, so a public pageview carries none
+// of it. is_admin() decides only WHETHER TO REGISTER. Each handler still gates
+// itself on a nonce plus a capability, which is the actual authorization.
 if ( is_admin() ) {
+	add_action( 'admin_menu', [ 'Nostalgie\Admin', 'add_menu' ] );
+	// "Settings" link on the Plugins screen row; keyed on plugin_basename(__FILE__)
+	// so it attaches under whichever folder this edition installs in.
+	add_filter(
+		'plugin_action_links_' . plugin_basename( __FILE__ ),
+		[ 'Nostalgie\Admin', 'filter_action_links' ]
+	);
+	add_action( 'admin_enqueue_scripts', [ 'Nostalgie\Admin', 'enqueue_assets' ] );
+	add_action( 'admin_enqueue_scripts', [ 'Nostalgie\MediaLibrary', 'enqueue_media_assets' ] );
+	add_action( 'wp_ajax_nostalgie_import', [ 'Nostalgie\Importer', 'handle_ajax' ] );
+	add_action( 'wp_ajax_nostalgie_upload_chunk', [ 'Nostalgie\Importer', 'handle_upload_chunk' ] );
+	add_action( 'wp_ajax_nostalgie_upload_probe', [ 'Nostalgie\Importer', 'handle_upload_probe' ] );
+	add_action( 'wp_ajax_nostalgie_delete_upload', [ 'Nostalgie\Importer', 'handle_delete_upload' ] );
+	add_action( 'wp_ajax_nostalgie_browse', [ 'Nostalgie\Importer', 'handle_browse' ] );
+	add_action( 'wp_ajax_nostalgie_generate_thumbnails', [ 'Nostalgie\Admin', 'generate_thumbnails' ] );
+	// Every edition; over admin-ajax (Schema::clear_account) so it needs no REST route.
+	add_action( 'wp_ajax_nostalgie_delete_account', [ 'Nostalgie\Admin', 'delete_account' ] );
+	// Every edition (governs the Media Library + block picker); over admin-ajax.
+	add_action( 'wp_ajax_nostalgie_save_media_visibility', [ 'Nostalgie\Admin', 'save_media_visibility' ] );
+
+	// A raw uploads <img> 403s under MediaGuard's deny rule, so previews route
+	// through the gated endpoint instead. Front-end/REST already use signed URLs
+	// and must not be touched here.
 	add_filter( 'wp_get_attachment_image_src', [ 'Nostalgie\MediaLibrary', 'filter_image_src' ], 10, 3 );
 	// The Media Library grid + attachment modal render client-side from this JSON,
 	// which the src filter above can't reach. Surface a video's ffmpeg poster there
@@ -182,9 +186,12 @@ if ( is_admin() ) {
 // Embedding the shortcode is the admin's implicit grant for that media.
 add_action( 'init', [ 'Nostalgie\Shortcode', 'register' ] );
 add_action( 'init', [ 'Nostalgie\Shortcode', 'register_block' ] );
-// Every edition; over admin-ajax.
-add_action( 'wp_ajax_' . Nostalgie\BlockPicker::ACTION, [ 'Nostalgie\BlockPicker', 'handle_ajax' ] );
-add_action( 'enqueue_block_editor_assets', [ 'Nostalgie\BlockPicker', 'localize' ] );
+// Block picker: admin/editor context only, so registered under is_admin() with
+// the rest of the admin wiring. handle_ajax gates itself on a nonce + capability.
+if ( is_admin() ) {
+	add_action( 'wp_ajax_' . Nostalgie\BlockPicker::ACTION, [ 'Nostalgie\BlockPicker', 'handle_ajax' ] );
+	add_action( 'enqueue_block_editor_assets', [ 'Nostalgie\BlockPicker', 'localize' ] );
+}
 
 // Re-gates raw uploads URLs frozen into a CORE block's content (media picked
 // from the Media Library before MediaLibrary's query filter excluded it) at

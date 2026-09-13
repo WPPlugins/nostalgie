@@ -4,7 +4,7 @@ Tags: instagram, archive, import, media, gallery
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.4.5
+Stable tag: 1.4.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,17 +12,15 @@ Bring your Instagram data export into WordPress with posts, captions, dates and 
 
 == Description ==
 
-Nostalgie is not affiliated with, endorsed by, or sponsored by Instagram or Meta.
+Instagram hands you your entire history as a ZIP file, a perfect keepsake you
+can't actually look at. Nostalgie unpacks that download onto your own WordPress
+site so you can finally use it.
 
-Instagram will hand you your entire history as a ZIP file, a perfect keepsake
-you can't actually look at. Nostalgie unpacks that download onto your own
-WordPress site so you can finally use it.
-
-Your posts and carousels are imported with their original dates, captions,
-hashtags and emoji, and every media file is stored **privately**: Nostalgie
-writes a deny rule over its own uploads folder, so the files are not publicly
-addressable. They reach a browser only through a protected endpoint that checks
-permission first, and only on the pages you choose to put them on.
+Your posts, carousels and reels are imported with their original dates,
+captions, hashtags and emoji, and every media file is stored **privately**.
+Nostalgie writes a deny rule over its own uploads folder, so the files are not
+publicly addressable. They reach a browser only through a protected endpoint
+that checks permission first, and only on the pages you choose to put them on.
 
 **Your export stays the master copy.** Nostalgie reads it and never changes it.
 Imports are safe to repeat: duplicates are detected and skipped, and anything
@@ -31,7 +29,7 @@ from your ZIP at any time.
 
 = What it does =
 
-* **Imports posts, carousels and archived posts** from the official Instagram
+* **Imports posts, carousels, reels and archived posts** from the official Instagram
   data export, either through WP-CLI or a browser importer that batches its work
   so large archives don't time out.
 * **Keeps the details right.** Original timestamps (posts are backdated to when
@@ -69,7 +67,7 @@ server.
 = Nostalgie Pro =
 
 A paid edition makes your archive searchable. It imports the deeper parts of the
-export (stories, comments and direct messages) and adds a gallery app on your own
+export (stories and direct messages) and adds a gallery app on your own
 domain where you can search all of it, put your photos on a map, and browse by
 hashtag or by what you posted on this day in earlier years. Every account is
 private unless you say otherwise, several accounts can live on one site, and
@@ -122,9 +120,9 @@ made afterwards are preserved.
 
 = Which export format do I need? =
 
-**JSON**, not HTML. When you request your download from Instagram, choose JSON
-as the format. Pick the date range and media quality you want, and Nostalgie
-reads whatever the ZIP contains.
+Choose **JSON** when you request your download from Instagram. Nostalgie reads
+the JSON export and cannot open the HTML one. Pick the date range and media
+quality you want, and Nostalgie reads whatever the ZIP contains.
 
 = Do I need ffmpeg? =
 
@@ -152,6 +150,9 @@ Nostalgie media from full-page caching.
 3. The Accounts screen after an import: post/file counts and per-account media access.
 
 == Changelog ==
+
+= 1.4.7 =
+* New: import your reels.
 
 = 1.4.5 =
 * Fix: media set to a fixed size keeps that size inside a carousel.
