@@ -10,9 +10,11 @@
  * script swaps the rendered <img>/<video> to them after each Backbone media
  * view renders, leaving the insert URLs untouched.
  *
- * It also adds the image Download link, which core's templates have no hook for.
- * That one hands a URL to the browser and nothing else: no endpoint, no
- * transfer of its own (see addDownload).
+ * It also restores a working image Download link, which core renders only when
+ * data.can.save (the update nonce MediaGuard withholds) so it is otherwise
+ * absent, and which core points at the denied raw path anyway. Ours points at
+ * the gated original file and hands that URL to the browser and nothing else:
+ * no endpoint of its own, no transfer of its own (see addDownload).
  *
  * The Copy button beside the Block markup and Shortcode fields is the one
  * thing here that patches no core view: both fields are server-rendered
@@ -188,53 +190,73 @@
 		return ( l10n && l10n[ key ] ) || fallback;
 	}
 
-	// A Download link for images.
+	// A Download link for images, in the Media Library only. `allowDownload` is
+	// unset in the post editors, so this no-ops in the block editor's media
+	// modal.
 	//
 	// The gated stream URL is on the SITE origin (the stream isolation port
 	// applies to video only), so the `download` attribute is honored and the
 	// browser runs the transfer itself: its own progress UI, its own cache, no
-	// copy of the file held in memory, and "Save link as" works. It is the same
-	// URL the rendered <img> already carries, and images are served with a
-	// cacheable max-age behind a URL held byte-identical for the whole signing
-	// bucket, so the bytes normally come from cache rather than the wire.
+	// copy of the file held in memory, and "Save link as" works.
 	//
 	// PRE: images only. Video is served `no-store`, and with a stream port
 	// configured it comes from another origin, where `download` is ignored and
 	// the browser navigates instead of saving.
 	//
-	// The bytes are the variant on screen, not the original file.
+	// The bytes are the original file (nostalgieFull, no size), not the on-screen
+	// rendition.
 	function addDownload( view ) {
+		var l10n = window.nostalgieMediaModal;
+		if ( ! l10n || ! l10n.allowDownload ) {
+			return;
+		}
 		var model = view.model;
 		if ( ! model || ! model.get( 'nostalgieMedia' ) || model.get( 'type' ) !== 'image' ) {
 			return;
 		}
-		var url = model.get( 'nostalgieLarge' ) || model.get( 'nostalgieThumb' );
+		var url = model.get( 'nostalgieFull' );
 		if ( ! url ) {
 			return;
 		}
 
-		// .attachment-actions is core's own container under the two-column
-		// preview, and it is empty for imported media: it holds only "Edit
-		// Image", which core gates on data.can.save, itself `!! nonces.update`,
-		// which MediaGuard's edit_post denial withholds. The one-column sidebar
-		// has no such container, so fall back to its .details. Grid tiles have
-		// neither, so they no-op.
-		var $host = view.$el.find( '.attachment-actions' ).first();
-		if ( ! $host.length ) {
-			$host = view.$el.find( '.details' ).first();
-		}
+		// .actions is core's link row in the two-column details view (the Media
+		// Library modal), where its own "Download file" link sits between the
+		// detail links and Delete permanently. Core renders that link only when
+		// data.can.save (`!! nonces.update`, which MediaGuard's edit_post denial
+		// withholds), so for imported media it is suppressed. We put ours in its
+		// place. The one-column insert sidebar has no .actions row (and no core
+		// download link of its own), so this no-ops there, matching core.
+		var $host = view.$el.find( '.actions' ).first();
 		if ( ! $host.length || $host.find( '.nostalgie-download' ).length ) {
 			return;
 		}
 
-		$host.append(
-			$( '<a class="button nostalgie-download"></a>' )
-				.attr( {
-					href: url,
-					download: model.get( 'filename' ) || 'image'
-				} )
-				.text( label( 'download', 'Download' ) )
-		);
+		var $link = $( '<a class="nostalgie-download"></a>' )
+			.attr( {
+				href: url,
+				download: model.get( 'filename' ) || 'image'
+			} )
+			.text( label( 'download', 'Download file' ) );
+
+		// Sit right before Delete permanently (or the trash variants), where
+		// core's own Download file link would be, joined by its `|` separator.
+		// `.links-separator` carries NO CSS: its spacing IS the whitespace between
+		// elements in core's template, so insert explicit space text nodes or the
+		// pipe renders jammed against the words. Browsers collapse runs of
+		// whitespace, so the separator core already renders on our left needs no
+		// accounting. With no delete link, append with a leading separator only if
+		// the row already holds something.
+		var $delete = $host.find( '.delete-attachment, .trash-attachment, .untrash-attachment' ).first();
+		var $sep = $( '<span class="links-separator">|</span>' );
+		var sp = function () { return document.createTextNode( ' ' ); };
+		if ( $delete.length ) {
+			$delete.before( sp(), $link, sp(), $sep, sp() );
+		} else {
+			if ( $host.children().length ) {
+				$host.append( sp(), $sep );
+			}
+			$host.append( sp(), $link );
+		}
 	}
 
 	// The Copy button beside the Block markup and Shortcode fields, which
@@ -286,12 +308,145 @@
 		copyFieldValue( this );
 	} );
 
+	// A "Copy to Media Library" button, styled like core's Edit Image button and
+	// dropped in the same .attachment-actions container under the preview (empty
+	// for imported media, since core gates Edit Image on the update nonce
+	// MediaGuard withholds). It duplicates the imported item into the standard
+	// uploads tree as ordinary, ungated library media. Media Library only, and
+	// only for an item this user may view (`nostalgieCopyable`, server-set past
+	// the visibility gate).
+	function addLibraryCopy( view ) {
+		var l10n = window.nostalgieMediaModal;
+		if ( ! l10n || ! l10n.allowLibraryCopy || ! l10n.ajaxUrl || ! l10n.copyNonce ) {
+			return;
+		}
+		var model = view.model;
+		if ( ! model || ! model.get( 'nostalgieMedia' ) || ! model.get( 'nostalgieCopyable' ) ) {
+			return;
+		}
+		var $host = view.$el.find( '.attachment-actions' ).first();
+		if ( ! $host.length || $host.find( '.nostalgie-copy-to-library' ).length ) {
+			return;
+		}
+		$( '<button type="button" class="button nostalgie-copy-to-library"></button>' )
+			.attr( {
+				'data-id': model.get( 'id' ) || 0,
+				'data-filename': model.get( 'filename' ) || ''
+			} )
+			.text( label( 'copy', 'Copy to Media Library' ) )
+			.appendTo( $host );
+	}
+
+	// Ask for a name in core's bundled jQuery UI dialog, then run the copy. The
+	// server keeps the extension, so the default drops it and offers the base
+	// name alone. Falls back to the native prompt if jQuery UI dialog is not
+	// present (an admin that dequeued it), so the button still works.
+	function promptForName( defaultName, onConfirm ) {
+		if ( ! $.fn || ! $.fn.dialog ) {
+			var typed = window.prompt( label( 'copyPrompt', 'Name for the copy' ), defaultName );
+			if ( typed !== null ) {
+				onConfirm( typed );
+			}
+			return;
+		}
+
+		var $field = $( '<input type="text" class="widefat" />' ).val( defaultName );
+		var $body = $( '<div></div>' );
+		$( '<p></p>' ).text( label( 'copyPrompt', 'Name for the copy' ) ).appendTo( $body );
+		$body.append( $field );
+
+		function confirmWith( $dialog ) {
+			var value = $field.val();
+			$dialog.dialog( 'close' );
+			onConfirm( value );
+		}
+
+		$body.dialog( {
+			title: label( 'copy', 'Copy to Media Library' ),
+			dialogClass: 'wp-dialog nostalgie-copy-dialog',
+			modal: true,
+			draggable: false,
+			resizable: false,
+			width: 380,
+			// Copy only. The titlebar close button and Escape both cancel, so a
+			// second unstyled jQuery UI button is not needed.
+			buttons: [
+				{
+					text: label( 'copyAction', 'Copy' ),
+					class: 'button button-primary',
+					click: function () { confirmWith( $( this ) ); }
+				}
+			],
+			open: function () {
+				var $dialog = $( this );
+				// The media modal sits near z-index 160000, well above jQuery UI's
+				// default, so lift the dialog and its overlay above it or they open
+				// behind the modal and cannot be reached.
+				$dialog.closest( '.ui-dialog' ).css( 'z-index', 200000 );
+				$( '.ui-widget-overlay' ).css( 'z-index', 199990 );
+				$field.trigger( 'focus' ).trigger( 'select' ).on( 'keydown', function ( e ) {
+					if ( e.which === 13 ) {
+						e.preventDefault();
+						confirmWith( $dialog );
+					}
+				} );
+			},
+			// Destroy on close so a reopen builds a fresh dialog rather than
+			// stacking detached nodes.
+			close: function () { $( this ).dialog( 'destroy' ).remove(); }
+		} );
+	}
+
+	// On success the browser navigates straight to the new library item's edit
+	// screen, so the copy is the thing on screen with no extra step to find it.
+	function performCopy( $btn, id, name ) {
+		var l10n = window.nostalgieMediaModal || {};
+		var resting = $btn.text();
+		$btn.prop( 'disabled', true ).text( label( 'copying', 'Copying…' ) );
+
+		$.post( l10n.ajaxUrl, {
+			action: 'nostalgie_copy_to_library',
+			nonce: l10n.copyNonce,
+			attachment_id: id,
+			filename: name
+		} ).done( function ( res ) {
+			if ( res && res.success && res.data && res.data.editLink ) {
+				window.location.href = res.data.editLink;
+			} else {
+				window.alert( ( res && res.data && res.data.message ) || label( 'copyFailed', 'Could not copy to the media library.' ) );
+				$btn.prop( 'disabled', false ).text( resting );
+			}
+		} ).fail( function () {
+			window.alert( label( 'copyFailed', 'Could not copy to the media library.' ) );
+			$btn.prop( 'disabled', false ).text( resting );
+		} );
+	}
+
+	function onLibraryCopyClick() {
+		var $btn = $( this );
+		if ( $btn.prop( 'disabled' ) ) {
+			return;
+		}
+		var id = parseInt( $btn.attr( 'data-id' ), 10 );
+		if ( ! id ) {
+			return;
+		}
+		var stem = ( $btn.attr( 'data-filename' ) || '' ).replace( /\.[^.\/\\]+$/, '' );
+		var suggested = label( 'copyNameFormat', '%s - Copy' ).replace( '%s', stem );
+		promptForName( suggested, function ( name ) {
+			performCopy( $btn, id, name );
+		} );
+	}
+
+	$( document ).on( 'click', 'button.nostalgie-copy-to-library', onLibraryCopyClick );
+
 	function swap( view ) {
 		try {
 			swapVideo( view );
 			swapImage( view );
 			removeUrlField( view );
 			addDownload( view );
+			addLibraryCopy( view );
 		} catch ( e ) {}
 	}
 

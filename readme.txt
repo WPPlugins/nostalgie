@@ -4,7 +4,7 @@ Tags: instagram, archive, import, media, gallery
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.4.7
+Stable tag: 1.4.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -23,7 +23,7 @@ publicly addressable. They reach a browser only through a protected endpoint
 that checks permission first, and only on the pages you choose to put them on.
 
 **Your export stays the master copy.** Nostalgie reads it and never changes it.
-Imports are safe to repeat: duplicates are detected and skipped, and anything
+Imports are safe to repeat. Duplicates are detected and skipped, and anything
 you've organised afterwards is preserved. You can clear everything and rebuild
 from your ZIP at any time.
 
@@ -72,7 +72,7 @@ domain where you can search all of it, put your photos on a map, and browse by
 hashtag or by what you posted on this day in earlier years. Every account is
 private unless you say otherwise, several accounts can live on one site, and
 anything you do choose to make public gets a shareable embed. The free edition
-described here is complete in itself: nothing above is disabled or time-limited.
+described here is complete in itself. Nothing above is disabled or time-limited.
 
 = Not affiliated with Instagram =
 
@@ -118,6 +118,32 @@ Yes, that's the intended workflow. Already-imported posts are detected and
 skipped, so re-running with a newer export only adds what's new. Changes you've
 made afterwards are preserved.
 
+= What are the shortcode attributes? =
+
+Use the **Nostalgie Media** block for a visual picker, or the `[nostalgie]`
+shortcode to place media by hand. Address the media one of two ways:
+
+* `post="<id>"` shows a whole post, so a carousel becomes a swipeable strip.
+* `id="<id>"` shows a single photo or video.
+
+Both ids are the stable Instagram ids, so your embeds survive a clear and
+re-import. Add `account="<handle>"` if the same id exists under more than one
+imported account.
+
+The rest are optional:
+
+* `layout` - `carousel` (the default scroll strip), `grid`, or `none` for a
+  plain stack. Only affects a post with two or more items.
+* `size` - which image rendition to serve, for example `full`. Images only.
+* `width`, `height`, `aspect`, `scale` - lay the media out, mirroring the core
+  Image block. A bare number means pixels.
+* `alt` - alternative text for a single image.
+* `class` - an extra CSS class on the wrapper.
+* `autoplay`, `muted`, `loop`, `controls` - video playback. `controls` is on by
+  default, and autoplay forces muted.
+
+For example, `[nostalgie post="18094400437317968" layout="grid"]`.
+
 = Which export format do I need? =
 
 Choose **JSON** when you request your download from Instagram. Nostalgie reads
@@ -150,6 +176,11 @@ Nostalgie media from full-page caching.
 3. The Accounts screen after an import: post/file counts and per-account media access.
 
 == Changelog ==
+
+= 1.4.9 =
+* New "Copy to Media Library" button on an imported photo makes an ordinary,
+  editable copy in your standard media library, with the caption carried over,
+  so you can reuse the photo anywhere on your site.
 
 = 1.4.7 =
 * New: import your reels.

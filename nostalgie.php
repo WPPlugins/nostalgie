@@ -3,7 +3,7 @@
  * Plugin Name: Nostalgie
  * Plugin URI: https://nostalgie.io
  * Description: Import your Instagram data export into WordPress with posts, captions, dates and emoji intact, and every media file kept private on your own site.
- * Version: 1.4.7
+ * Version: 1.4.9
  * Requires at least: 6.3
  * Requires PHP: 8.0
  * Author: Derek Muico
@@ -42,7 +42,7 @@ if ( defined( 'NOSTALGIE_VERSION' ) ) {
 // sibling loads second.
 define( 'NOSTALGIE_LOADED_FROM', plugin_basename( __FILE__ ) );
 
-define( 'NOSTALGIE_VERSION', '1.4.7' );
+define( 'NOSTALGIE_VERSION', '1.4.9' );
 define( 'NOSTALGIE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'NOSTALGIE_URL', plugin_dir_url( __FILE__ ) );
 // Override in wp-config.php before activation; change requires `wp rewrite flush`.
@@ -180,6 +180,10 @@ if ( is_admin() ) {
 	// file URL that media-modal.js hides. attachment_fields_to_edit is the
 	// documented way to add a field there, so this needs no JS.
 	add_filter( 'attachment_fields_to_edit', [ 'Nostalgie\MediaLibrary', 'filter_attachment_fields' ], 10, 2 );
+
+	// Copy to Media Library button: duplicate an imported item as ordinary,
+	// ungated library media. Logged-in only (no nopriv), re-checks nonce + cap.
+	add_action( 'wp_ajax_nostalgie_copy_to_library', [ 'Nostalgie\MediaLibrary', 'ajax_copy_to_library' ] );
 }
 
 // Both editions; the [nostalgie] shortcode/block emit an edition-aware media URL.

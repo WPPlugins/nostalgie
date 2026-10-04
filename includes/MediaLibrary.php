@@ -14,6 +14,9 @@ namespace Nostalgie;
  */
 class MediaLibrary {
 
+	/** admin-ajax action: copy an imported item into the standard media library. */
+	const COPY_ACTION = 'nostalgie_copy_to_library';
+
 	/**
 	 * Imported media is denied on disk, so WordPress's raw src 403s;
 	 * substitutes the gated URL.
@@ -137,6 +140,11 @@ class MediaLibrary {
 			return $response;
 		}
 
+		// Viewable imported media can be copied into the standard library
+		// (media-modal.js's Copy to Media Library button). Set only past the
+		// may-view gate, so an item this user cannot see offers no copy.
+		$response['nostalgieCopyable'] = true;
+
 		$type = $response['type'] ?? '';
 
 		// Carry gated display URLs in custom fields rather than gating
@@ -146,11 +154,18 @@ class MediaLibrary {
 		if ( $type === 'image' ) {
 			$thumb = Shortcode::media_url( $aid, 'medium' );
 			$large = Shortcode::media_url( $aid, 'large' );
+			$full  = Shortcode::media_url( $aid );
 			if ( $thumb !== '' ) {
 				$response['nostalgieThumb'] = $thumb;
 			}
 			if ( $large !== '' ) {
 				$response['nostalgieLarge'] = $large;
+			}
+			// The original file (no size), for the Media Library Download link.
+			// Named separately from the rendered <img>'s `large`: the link hands
+			// back the archive's copy of record, not the on-screen rendition.
+			if ( $full !== '' ) {
+				$response['nostalgieFull'] = $full;
 			}
 			return $response;
 		}
@@ -207,24 +222,72 @@ class MediaLibrary {
 		if ( ! in_array( $hook, [ 'upload.php', 'post.php', 'post-new.php' ], true ) ) {
 			return;
 		}
+
+		// List view does not load media-views, so the modal script below never
+		// runs here. This small script makes an imported row's thumbnail and
+		// title open the details modal, which core leaves unlinked because
+		// edit_post is denied. Default mode is grid, so only an explicit list.
+		if ( $hook === 'upload.php' ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display mode only, changes no state
+			$requested_mode = isset( $_GET['mode'] ) ? sanitize_key( wp_unslash( $_GET['mode'] ) ) : '';
+			$mode           = $requested_mode !== '' ? $requested_mode : (string) get_user_option( 'media_library_mode' );
+			if ( $mode === 'list' ) {
+				wp_enqueue_script(
+					'nostalgie-media-list',
+					NOSTALGIE_URL . 'assets/media-list.js',
+					[ 'jquery' ],
+					NOSTALGIE_VERSION,
+					true
+				);
+			}
+		}
+
 		if ( ! wp_script_is( 'media-views', 'registered' ) && ! wp_script_is( 'media-views', 'enqueued' ) ) {
 			return;
 		}
 
+		$deps = [ 'media-views', 'jquery' ];
+		// The Copy to Media Library button opens core's bundled jQuery UI dialog
+		// to ask for a name. Loaded in the Media Library only, where the button
+		// shows, and named as a dependency so it is present before the click.
+		if ( $hook === 'upload.php' ) {
+			$deps[] = 'jquery-ui-dialog';
+			wp_enqueue_style( 'wp-jquery-ui-dialog' );
+		}
 		wp_enqueue_script(
 			'nostalgie-media-modal',
 			NOSTALGIE_URL . 'assets/media-modal.js',
-			[ 'media-views', 'jquery' ],
+			$deps,
 			NOSTALGIE_VERSION,
 			true
 		);
-		// The image Download link's label. It serves the variant already on
-		// screen, so it names no size and promises no original. `copied` is the
-		// Copy block button's confirmation; its resting label is server-rendered
-		// with the field, so the JS only needs the one it swaps in.
+		// The image Download link's label, and the flag scoping it to the Media
+		// Library. `allowDownload` is false in the post editors, so the link is
+		// absent from the block editor's media modal. The swap and URL-suppression
+		// behavior still runs there. The link serves the original file, so its
+		// label mirrors core's own "Download file". `copied` is the Copy block
+		// button's confirmation. Its resting label is server-rendered with the
+		// field, so the JS only needs the one it swaps in.
+		//
+		// The Copy to Media Library button (`allowLibraryCopy`, Media Library
+		// only) posts to COPY_ACTION with `copyNonce`. It asks for a name in a
+		// jQuery UI dialog (`copyPrompt` prompt, `copyAction` button, `copy`
+		// title) before the copy. The server keeps the extension, so the dialog
+		// governs the base name only.
 		wp_localize_script( 'nostalgie-media-modal', 'nostalgieMediaModal', [
-			'download' => __( 'Download', 'nostalgie' ),
-			'copied'   => __( 'Copied!', 'nostalgie' ),
+			'download'         => __( 'Download file', 'nostalgie' ),
+			'copied'           => __( 'Copied!', 'nostalgie' ),
+			'allowDownload'    => $hook === 'upload.php',
+			'allowLibraryCopy' => $hook === 'upload.php',
+			'ajaxUrl'          => admin_url( 'admin-ajax.php' ),
+			'copyNonce'        => wp_create_nonce( self::COPY_ACTION ),
+			'copy'             => __( 'Copy to Media Library', 'nostalgie' ),
+			'copyPrompt'       => __( 'Name for the copy', 'nostalgie' ),
+			/* translators: %s is the original file's base name (no extension). */
+			'copyNameFormat'   => __( '%s - Copy', 'nostalgie' ),
+			'copyAction'       => __( 'Copy', 'nostalgie' ),
+			'copying'          => __( 'Copying…', 'nostalgie' ),
+			'copyFailed'       => __( 'Could not copy to the media library.', 'nostalgie' ),
 		] );
 
 		// Grid view only. The list view's dropdown is pure PHP.
@@ -620,6 +683,21 @@ class MediaLibrary {
 
 		unset( $actions['view'] );
 
+		// List view links the title to the Edit Media screen, gated on edit_post,
+		// which MediaGuard denies for imported media, so the title is not a link
+		// and there is no way in from this view. The read-only details modal is a
+		// grid-view feature, so offer a View details action that deep-links to it
+		// (upload.php?item=<id>, the grid router's showItem route). `mode=grid`
+		// forces the grid so the route fires even for a user whose stored mode is
+		// list.
+		$actions = [
+			'nostalgie_details' => sprintf(
+				'<a href="%s">%s</a>',
+				esc_url( admin_url( 'upload.php?item=' . $aid . '&mode=grid' ) ),
+				esc_html__( 'View details', 'nostalgie' )
+			),
+		] + $actions;
+
 		// Core's "Copy URL to clipboard" carries the raw uploads path in
 		// data-clipboard-text, which 403s. Repoint it at the published post, or
 		// drop it when there is nothing a visitor could open.
@@ -639,11 +717,11 @@ class MediaLibrary {
 		}
 
 		// Core's "Download file" points at the same raw path, which 403s.
-		// Repointing the href is the whole fix for images (same-origin); a
+		// Repointing the href is the whole fix for images (same-origin). A
 		// stream-port video is cross-origin, where `download` is ignored and
 		// the browser opens the clip instead of saving it.
 		if ( isset( $actions['download'] ) ) {
-			// No gated URL for an account this user may not browse; '' then drops
+			// No gated URL for an account this user may not browse. '' then drops
 			// the action below, the same as for media that resolves to none.
 			$url       = MediaVisibility::may_view_attachment( $aid ) ? Shortcode::media_url( $aid ) : '';
 			$rewritten = $url === '' ? null : preg_replace(
@@ -655,6 +733,22 @@ class MediaLibrary {
 			if ( $rewritten === null || $rewritten === $actions['download'] ) {
 				unset( $actions['download'] );
 			} else {
+				// Core writes a bare `download`, and the gated URL carries no
+				// filename in its path, so the browser would name the saved file
+				// after the token. Give `download` the real file basename, matching
+				// the attachment-details link.
+				$fname = wp_basename( (string) get_attached_file( $aid ) );
+				if ( $fname !== '' ) {
+					$named = preg_replace(
+						'#\sdownload(?=[\s>])#',
+						' download="' . esc_attr( $fname ) . '"',
+						$rewritten,
+						1
+					);
+					if ( is_string( $named ) ) {
+						$rewritten = $named;
+					}
+				}
 				$actions['download'] = $rewritten;
 			}
 		}
@@ -926,6 +1020,114 @@ class MediaLibrary {
 		), ARRAY_A );
 
 		return is_array( $row ) ? $row : [];
+	}
+
+	/**
+	 * admin-ajax handler behind the Copy to Media Library button: duplicate an
+	 * imported item into the standard uploads tree as a fresh attachment with NO
+	 * `_nostalgie` marker, so it escapes every gate (MediaGuard's edit_post deny,
+	 * the display-URL rewrites, the uploads/nostalgie/ .htaccess) and behaves as
+	 * ordinary library media. The imported original is left untouched, so the
+	 * feed, shortcode and block that render it through its gated URL keep working.
+	 *
+	 * PRE: mutating and privileged, so nonce AND `upload_files` are checked before
+	 * anything is written. `filename` names the base only. The extension is taken
+	 * from the source so the copy's type cannot be changed from the dialog.
+	 */
+	public static function ajax_copy_to_library(): void {
+		if ( ! check_ajax_referer( self::COPY_ACTION, 'nonce', false ) ) {
+			wp_send_json_error( [ 'message' => __( 'Your session expired. Reload the page and try again.', 'nostalgie' ) ], 403 );
+		}
+		if ( ! current_user_can( 'upload_files' ) ) {
+			wp_send_json_error( [ 'message' => __( 'You are not allowed to add files to the media library.', 'nostalgie' ) ], 403 );
+		}
+
+		$aid = isset( $_POST['attachment_id'] ) ? absint( wp_unslash( $_POST['attachment_id'] ) ) : 0;
+		if ( $aid <= 0 || ! self::is_nostalgie_media( $aid ) ) {
+			wp_send_json_error( [ 'message' => __( 'That item is not imported media.', 'nostalgie' ) ], 400 );
+		}
+		if ( ! MediaVisibility::may_view_attachment( $aid ) ) {
+			wp_send_json_error( [ 'message' => __( 'You are not allowed to access that item.', 'nostalgie' ) ], 403 );
+		}
+
+		$requested = isset( $_POST['filename'] ) ? sanitize_file_name( wp_unslash( $_POST['filename'] ) ) : '';
+		$new_id    = self::copy_to_library( $aid, $requested );
+		if ( is_wp_error( $new_id ) ) {
+			$data = $new_id->get_error_data();
+			wp_send_json_error(
+				[ 'message' => $new_id->get_error_message() ],
+				is_int( $data ) && $data >= 400 ? $data : 500
+			);
+		}
+
+		wp_send_json_success( [
+			'id'       => $new_id,
+			'editLink' => get_edit_post_link( $new_id, 'raw' ),
+			'filename' => wp_basename( (string) get_attached_file( $new_id ) ),
+		] );
+	}
+
+	/**
+	 * Copy an imported attachment into the standard uploads tree as a fresh,
+	 * ungated attachment. Caller checks capability and visibility. Returns the new
+	 * attachment id, or a WP_Error whose data is the HTTP status to answer with.
+	 *
+	 * POST: a new attachment exists with no `_nostalgie` marker, its file under
+	 * uploads/YYYY/MM/, the imported caption (post_excerpt) copied across, and the
+	 * extension taken from the source so `$requested` sets the base name only.
+	 *
+	 * @param string $requested Desired base name (no extension), or '' to keep the source's.
+	 * @return int|\WP_Error
+	 */
+	public static function copy_to_library( int $aid, string $requested = '' ) {
+		$src = get_attached_file( $aid );
+		if ( ! $src || ! file_exists( $src ) ) {
+			return new \WP_Error( 'nostalgie_no_source', __( 'The original file is missing.', 'nostalgie' ), 404 );
+		}
+
+		$ext  = strtolower( pathinfo( $src, PATHINFO_EXTENSION ) );
+		$base = $requested !== '' ? $requested : pathinfo( $src, PATHINFO_FILENAME );
+		if ( $ext !== '' ) {
+			// Drop a trailing .<ext> the caller may have typed, so it is not doubled.
+			$base = (string) preg_replace( '/\.' . preg_quote( $ext, '/' ) . '$/i', '', $base );
+		}
+		$base = sanitize_file_name( $base );
+		if ( $base === '' ) {
+			$base = pathinfo( $src, PATHINFO_FILENAME ) ?: 'file';
+		}
+		$filename = $ext !== '' ? $base . '.' . $ext : $base;
+
+		$uploads = wp_upload_dir();
+		if ( ! empty( $uploads['error'] ) ) {
+			return new \WP_Error( 'nostalgie_uploads', $uploads['error'], 500 );
+		}
+		$filename = wp_unique_filename( $uploads['path'], $filename );
+		$dest     = trailingslashit( $uploads['path'] ) . $filename;
+		if ( ! @copy( $src, $dest ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_copy -- uploads-owned path, WP_Filesystem not loaded in this admin-ajax path
+			return new \WP_Error( 'nostalgie_copy', __( 'Could not copy the file.', 'nostalgie' ), 500 );
+		}
+
+		$filetype = wp_check_filetype( $dest );
+		$new_id   = wp_insert_attachment( [
+			'post_mime_type' => $filetype['type'] ?: ( get_post_mime_type( $aid ) ?: 'application/octet-stream' ),
+			'post_title'     => sanitize_text_field( $base ),
+			// Carry the imported caption. On an imported attachment the Instagram
+			// caption is its post_excerpt (Importer::sideload_from_zip), which is
+			// WordPress's Caption field, so the copy shows the same caption.
+			'post_excerpt'   => get_post_field( 'post_excerpt', $aid ),
+			'post_status'    => 'inherit',
+			'post_parent'    => 0,
+		], $dest, 0, true );
+		if ( is_wp_error( $new_id ) || ! $new_id ) {
+			// Roll back the copy we just wrote.
+			wp_delete_file( $dest );
+			return new \WP_Error( 'nostalgie_insert', __( 'Could not create the attachment.', 'nostalgie' ), 500 );
+		}
+
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+		wp_update_attachment_metadata( $new_id, wp_generate_attachment_metadata( $new_id, $dest ) );
+
+		return (int) $new_id;
 	}
 
 	/** True for an attachment carrying the _nostalgie import marker. */
