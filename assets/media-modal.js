@@ -126,7 +126,16 @@
 		var img    = model.get( 'image' );
 		var poster = img && img.src ? img.src : '';
 		var $new   = $( '<video class="nostalgie-player" controls preload="metadata"></video>' )
-			.css( { maxWidth: '100%', height: 'auto' } )
+			// Core's .details-image box: centered, and in the two-column frame
+			// capped above the actions (the % resolves only where the parent has
+			// a height, so the sidebar player is unaffected).
+			.css( {
+				display: 'block',
+				margin: '0 auto 12px',
+				maxWidth: '100%',
+				maxHeight: 'calc(100% - 56px)',
+				height: 'auto'
+			} )
 			.attr( 'src', src );
 		if ( poster ) {
 			$new.attr( 'poster', poster );

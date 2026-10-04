@@ -4,7 +4,7 @@ Tags: instagram, archive, import, media, gallery
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.4.9
+Stable tag: 1.4.10
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -176,6 +176,9 @@ Nostalgie media from full-page caching.
 3. The Accounts screen after an import: post/file counts and per-account media access.
 
 == Changelog ==
+
+= 1.4.10 =
+* Fix: tall videos are centered in the Media Library's attachment view.
 
 = 1.4.9 =
 * New "Copy to Media Library" button on an imported photo makes an ordinary,
