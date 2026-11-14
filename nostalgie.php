@@ -3,7 +3,7 @@
  * Plugin Name: Nostalgie
  * Plugin URI: https://nostalgie.io
  * Description: Import your Instagram data export into WordPress with posts, captions, dates and emoji intact, and every media file kept private on your own site.
- * Version: 1.4.10
+ * Version: 1.4.13
  * Requires at least: 6.3
  * Requires PHP: 8.0
  * Author: Derek Muico
@@ -42,7 +42,7 @@ if ( defined( 'NOSTALGIE_VERSION' ) ) {
 // sibling loads second.
 define( 'NOSTALGIE_LOADED_FROM', plugin_basename( __FILE__ ) );
 
-define( 'NOSTALGIE_VERSION', '1.4.10' );
+define( 'NOSTALGIE_VERSION', '1.4.13' );
 define( 'NOSTALGIE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'NOSTALGIE_URL', plugin_dir_url( __FILE__ ) );
 // Override in wp-config.php before activation; change requires `wp rewrite flush`.
@@ -207,6 +207,15 @@ Nostalgie\CoreMedia::register();
 // off). Not inside is_admin(): the REST routes aren't an admin request. Delete
 // is deliberately left ungated.
 add_filter( 'map_meta_cap', [ 'Nostalgie\MediaGuard', 'filter_meta_caps' ], 10, 4 );
+
+// Core treats an unattached attachment as published, so wp/v2/media, the
+// attachment page and core oEmbed would each describe imported media to a
+// logged-out visitor. These hold all three to MediaVisibility's browse rule.
+// template_redirect runs at 1, ahead of redirect_canonical.
+add_filter( 'rest_attachment_query', [ 'Nostalgie\MediaGuard', 'filter_rest_query' ] );
+add_filter( 'rest_request_before_callbacks', [ 'Nostalgie\MediaGuard', 'filter_rest_item' ], 10, 3 );
+add_action( 'template_redirect', [ 'Nostalgie\MediaGuard', 'guard_attachment_page' ], 1 );
+add_filter( 'oembed_response_data', [ 'Nostalgie\MediaGuard', 'filter_oembed' ], 10, 2 );
 
 // Abilities API (WP 6.9+): both methods no-op when it's absent, so these hooks
 // are safe to add unconditionally on older WordPress. TWO hooks, not one: the

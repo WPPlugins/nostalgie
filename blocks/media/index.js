@@ -914,7 +914,7 @@
 			// reachable via the Advanced fields or older content.
 			if ( attributes.id && attributes.post ) {
 				conflicts.push( el( Notice, { key: 'reference', status: 'warning', isDismissible: false },
-					__( 'Both a post reference and media item ids are set. Only the media items will render; the post reference is ignored.', 'nostalgie' )
+					__( 'Both a post reference and media item ids are set. Only the media items will render, and the post reference is ignored.', 'nostalgie' )
 				) );
 			}
 

@@ -240,6 +240,125 @@ class MediaGuard {
 		return [ 'do_not_allow' ];
 	}
 
+	/**
+	 * READING THROUGH CORE. An imported file is an unattached attachment, and
+	 * WordPress treats an unattached attachment as published: wp/v2/media lists
+	 * it to a logged-out caller, with its caption, its title and its file URL,
+	 * and the attachment page and core oEmbed answer for it too. The four
+	 * methods below close those surfaces to anyone MediaVisibility does not let
+	 * browse the account. Registered unconditionally, since none of them is an
+	 * admin request.
+	 */
+
+	/**
+	 * Hooked on rest_attachment_query.
+	 *
+	 * POST: the wp/v2/media collection holds no imported attachment the caller
+	 * may not browse. Unchanged for a viewer who browses every account.
+	 *
+	 * @param array $args WP_Query arguments for the collection.
+	 * @return array
+	 */
+	public static function filter_rest_query( $args ): array {
+		$args   = (array) $args;
+		$clause = self::rest_scope_clause( MediaVisibility::browsable_accounts() );
+		if ( $clause ) {
+			$args['meta_query'] = array_merge( (array) ( $args['meta_query'] ?? [] ), [ $clause ] ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- the marker lives in post meta and no other query expresses "not imported, or imported for an account this viewer may browse".
+		}
+		return $args;
+	}
+
+	/**
+	 * PRE:  $scope is MediaVisibility::browsable_accounts(): null for every
+	 *       account, [] for none, else the permitted usernames.
+	 * POST: one meta_query clause matching every attachment that is not
+	 *       imported, plus the imported ones in $scope. [] when $scope is null.
+	 *
+	 * @param array<int,string>|null $scope
+	 * @return array<int|string,mixed>
+	 */
+	public static function rest_scope_clause( ?array $scope ): array {
+		if ( $scope === null ) {
+			return [];
+		}
+		$not_imported = [ 'key' => '_nostalgie', 'compare' => 'NOT EXISTS' ];
+		if ( $scope === [] ) {
+			return $not_imported;
+		}
+		return [
+			'relation' => 'OR',
+			$not_imported,
+			[ 'key' => MediaVisibility::META_ACCOUNT, 'value' => array_values( $scope ), 'compare' => 'IN' ],
+		];
+	}
+
+	/**
+	 * Hooked on rest_request_before_callbacks, which also runs for the internal
+	 * requests behind `_embed`.
+	 *
+	 * POST: a wp/v2/media request addressing one imported attachment the caller
+	 * may not browse answers the 404 core gives an id that does not exist, so
+	 * the two cannot be told apart. Every other request passes through.
+	 *
+	 * @param mixed            $response Result so far, passed through untouched.
+	 * @param array            $handler  Unused.
+	 * @param \WP_REST_Request $request
+	 * @return mixed
+	 */
+	public static function filter_rest_item( $response, $handler, $request ) {
+		$aid = self::rest_media_id( (string) $request->get_route() );
+		if ( $aid > 0 && static::withheld( $aid ) ) {
+			// phpcs:ignore WordPress.WP.I18n.MissingArgDomain -- core's own string in core's domain, so the refusal reads the same as core's in every locale.
+			return new \WP_Error( 'rest_post_invalid_id', __( 'Invalid post ID.' ), [ 'status' => 404 ] );
+		}
+		return $response;
+	}
+
+	/** POST: the attachment id a wp/v2/media item route (or a sub-route of one) addresses, else 0. */
+	public static function rest_media_id( string $route ): int {
+		return preg_match( '#^/wp/v2/media/(\d+)(?:/|$)#', $route, $m ) ? (int) $m[1] : 0;
+	}
+
+	/**
+	 * Hooked on template_redirect ahead of redirect_canonical, which would
+	 * otherwise answer a disabled attachment page by redirecting to the raw
+	 * file URL.
+	 *
+	 * POST: the attachment page of an imported file the visitor may not browse
+	 * is a plain 404, with no redirect. redirect_canonical is unhooked for this
+	 * request: it answers a 404 on `?attachment_id=N` by redirecting to the
+	 * attachment's permalink, whose slug spells the account and the fbid.
+	 */
+	public static function guard_attachment_page(): void {
+		if ( ! is_attachment() || ! static::withheld( (int) get_queried_object_id() ) ) {
+			return;
+		}
+		global $wp_query;
+		$wp_query->set_404();
+		status_header( 404 );
+		nocache_headers();
+		remove_action( 'template_redirect', 'redirect_canonical' );
+	}
+
+	/**
+	 * Hooked on oembed_response_data.
+	 *
+	 * POST: false, which core turns into a 404, for an imported attachment the
+	 * caller may not browse.
+	 *
+	 * @param mixed    $data
+	 * @param \WP_Post $post
+	 * @return mixed
+	 */
+	public static function filter_oembed( $data, $post ) {
+		return static::withheld( (int) ( $post->ID ?? 0 ) ) ? false : $data;
+	}
+
+	/** POST: true for imported media the current viewer may not browse. */
+	protected static function withheld( int $aid ): bool {
+		return $aid > 0 && static::is_nostalgie_media( $aid ) && ! MediaVisibility::may_view_attachment( $aid );
+	}
+
 	/** True for an attachment carrying the _nostalgie import marker. */
 	protected static function is_nostalgie_media( int $aid ): bool {
 		return get_post_type( $aid ) === 'attachment'

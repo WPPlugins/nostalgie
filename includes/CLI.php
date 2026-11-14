@@ -363,7 +363,7 @@ class CLI extends \WP_CLI_Command {
 		}
 
 		if ( ! empty( $result['schema_migrated'] ) ) {
-			\WP_CLI::log( __( 'Schema was behind the plugin code; ran dbDelta to update it before importing.', 'nostalgie' ) );
+			\WP_CLI::log( __( 'Schema was behind the plugin code, so dbDelta ran to update it before importing.', 'nostalgie' ) );
 		}
 
 		\WP_CLI::success( sprintf(

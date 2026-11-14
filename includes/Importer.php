@@ -159,16 +159,15 @@ class Importer {
 
 		// Precondition: trust is_temp only when the path actually sits in the
 		// chunked-upload temp dir, whatever the client claims.
-		$is_temp          = ! empty( $_POST['is_temp'] ) && str_starts_with(
-			wp_normalize_path( $zip_path ),
-			wp_normalize_path( wp_upload_dir()['basedir'] . self::TMP_SUBDIR . '/' )
-		);
+		$is_temp          = ! empty( $_POST['is_temp'] )
+			&& self::temp_upload_path( $zip_path, wp_upload_dir()['basedir'] . self::TMP_SUBDIR ) !== '';
 
 		if ( ! $zip_path ) {
 			wp_send_json_error( [ 'message' => __( 'No path provided.', 'nostalgie' ) ] );
 		}
 
-		if ( ! file_exists( $zip_path ) || ! is_readable( $zip_path ) ) {
+		$resolved = self::local_zip_path( $zip_path );
+		if ( $resolved === '' ) {
 			// esc_html: $zip_path is the admin's own $_POST value, and admin.js
 			// renders this message via .html(), not .text().
 			/* translators: %s: path to the ZIP file */
@@ -178,6 +177,7 @@ class Importer {
 		if ( strtolower( pathinfo( $zip_path, PATHINFO_EXTENSION ) ) !== 'zip' ) {
 			wp_send_json_error( [ 'message' => __( 'File must be a .zip archive.', 'nostalgie' ) ] );
 		}
+		$zip_path = $resolved;
 
 		$zip = new \ZipArchive();
 		if ( $zip->open( $zip_path ) !== true ) {
@@ -530,7 +530,7 @@ class Importer {
 		$offset  = self::chunk_write_offset( $offset, $current );
 		if ( $offset < 0 ) {
 			self::log_upload_failure( 'chunk ' . $index . ' offset past assembled bytes (' . $current . ') [' . $upload_id . ']' );
-			wp_send_json_error( [ 'message' => __( 'Upload out of sync; reload the page and try again.', 'nostalgie' ) ] );
+			wp_send_json_error( [ 'message' => __( 'Upload out of sync. Reload the page and try again.', 'nostalgie' ) ] );
 		}
 
 		// Raw streams, not WP_Filesystem: avoids re-reading/rewriting the whole
@@ -608,7 +608,37 @@ class Importer {
 		wp_send_json_success( [ 'received_bytes' => $received ] );
 	}
 
-	/** Precondition: $path must resolve inside the chunked-upload temp dir, or a POST body could name any path on the server. */
+	/**
+	 * PRE:  $path is untrusted.
+	 * POST: the resolved path of a readable local file, else ''. A path carrying
+	 *       a scheme is refused before any filesystem call: file_exists() and
+	 *       realpath() hand `http://` or `phar://` to a stream wrapper.
+	 */
+	public static function local_zip_path( string $path ): string {
+		if ( $path === '' || str_contains( $path, '://' ) ) {
+			return '';
+		}
+		$real = realpath( $path );
+		return ( $real !== false && is_file( $real ) && is_readable( $real ) ) ? $real : '';
+	}
+
+	/**
+	 * PRE:  $path is untrusted. $dir is the chunked-upload temp dir.
+	 * POST: the resolved path of an entry sitting directly in $dir, else ''.
+	 *       The parent is compared after realpath(), so `..` segments and a
+	 *       symlinked parent resolve before the comparison. A string prefix
+	 *       test passes `<dir>/../../wp-config.php`.
+	 */
+	public static function temp_upload_path( string $path, string $dir ): string {
+		$real_dir = realpath( $dir );
+		$name     = basename( $path );
+		if ( $path === '' || $name === '' || $real_dir === false || realpath( dirname( $path ) ) !== $real_dir ) {
+			return '';
+		}
+		return $real_dir . DIRECTORY_SEPARATOR . $name;
+	}
+
+	/** PRE: only temp_upload_path() decides what may be deleted, or a POST body could name any path on the server. */
 	public static function handle_delete_upload(): void {
 		check_ajax_referer( 'nostalgie_import' );
 
@@ -617,9 +647,9 @@ class Importer {
 		}
 
 		$path = isset( $_POST['path'] ) ? sanitize_text_field( wp_unslash( $_POST['path'] ) ) : '';
-		$dir  = wp_normalize_path( wp_upload_dir()['basedir'] . self::TMP_SUBDIR . '/' );
+		$path = self::temp_upload_path( $path, wp_upload_dir()['basedir'] . self::TMP_SUBDIR );
 
-		if ( ! $path || ! str_starts_with( wp_normalize_path( $path ), $dir ) ) {
+		if ( $path === '' ) {
 			wp_send_json_error( [ 'message' => __( 'That file is not a temporary upload.', 'nostalgie' ) ] );
 		}
 

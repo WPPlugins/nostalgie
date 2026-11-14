@@ -6,7 +6,7 @@
 	"title": "Nostalgie Media",
 	"category": "media",
 	"icon": "format-gallery",
-	"description": "Show media from your imported Instagram archive: a whole post or carousel, or just some of its items. Pick it visually; no ids to look up.",
+	"description": "Show media from your imported Instagram archive. A whole post or carousel, or just some of its items. Pick it visually, with no ids to look up.",
 	"keywords": [ "instagram", "nostalgie", "media", "carousel" ],
 	"textdomain": "nostalgie",
 	"attributes": {

@@ -4,7 +4,7 @@ Tags: instagram, archive, import, media, gallery
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.4.10
+Stable tag: 1.4.13
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -177,6 +177,12 @@ Nostalgie media from full-page caching.
 
 == Changelog ==
 
+= 1.4.13 =
+* Security: imported photos and videos no longer appear to logged-out visitors in your site's public media listing, on attachment pages, or in embed responses.
+* Security: deleting an uploaded export, and the cleanup offered after an import, only act on files inside the plugin's temporary upload folder.
+* Security: the import refuses a ZIP path that names a web address or a stream wrapper.
+* Clearer wording in several messages and settings.
+
 = 1.4.10 =
 * Fix: tall videos are centered in the Media Library's attachment view.
 
@@ -216,3 +222,8 @@ Nostalgie media from full-page caching.
 * Fix: in the free edition, the block's carousel toggle is now hidden
   rather than shown disabled.
 * Passes the official WordPress Plugin Check tool with no warnings.
+
+== Upgrade Notice ==
+
+= 1.4.13 =
+Keeps imported media out of your site's public media listing and attachment pages. Update soon if your imported accounts are private.

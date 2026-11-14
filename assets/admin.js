@@ -297,7 +297,7 @@ jQuery( function ( $ ) {
 				return;
 			}
 			showNotice( 'error', 'Import stopped. ' + ajaxErrorMessage( jqXHR, textStatus ) +
-				' Everything imported so far has been kept; click Import again to carry on from where it stopped.' );
+				' Everything imported so far has been kept. Click Import again to carry on from where it stopped.' );
 			releaseImport( true );
 		} );
 	}
@@ -883,7 +883,7 @@ jQuery( function ( $ ) {
 				return;
 			}
 			if ( res.data.schema_migrated ) {
-				showNotice( 'success', 'Database schema was behind the plugin; updated it before importing.' );
+				showNotice( 'success', 'Database schema was behind the plugin, so it was updated before importing.' );
 			}
 			cancelJobId = res.data.job_id;
 			$cancel.prop( 'disabled', false );
@@ -921,7 +921,7 @@ jQuery( function ( $ ) {
 			// rather than leave a dead control sitting over a live run.
 			cancelRequested = false;
 			$cancel.prop( 'disabled', false ).text( 'Cancel import' );
-			showNotice( 'error', 'Could not cancel the import; it is still running. ' +
+			showNotice( 'error', 'Could not cancel the import. It is still running. ' +
 				ajaxErrorMessage( jqXHR, textStatus ) );
 		} );
 	} );

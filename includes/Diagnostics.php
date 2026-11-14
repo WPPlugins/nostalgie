@@ -167,7 +167,7 @@ class Diagnostics {
 					'sev'   => 'info',
 					'note'  => sprintf(
 						/* translators: %s: WordPress version number */
-						__( 'needs WordPress %s or the Imagick extension; photos still import, but the app loads each one in a single step instead of sharpening as it arrives', 'nostalgie' ),
+						__( 'needs WordPress %s or the Imagick extension. Photos still import, but the app loads each one in a single step instead of sharpening as it arrives', 'nostalgie' ),
 						ProgressiveJpeg::FILTER_SINCE
 					),
 				];
@@ -252,7 +252,7 @@ class Diagnostics {
 		$rows[ Abilities::ABILITY_FIND_POST ] = [
 			'value' => __( 'registered', 'nostalgie' ),
 			'sev'   => 'ok',
-			'note'  => __( 'read-only; callers need the edit_posts capability', 'nostalgie' ),
+			'note'  => __( 'read-only, callers need the edit_posts capability', 'nostalgie' ),
 		];
 
 		// Safe to fetch now that has_ability() confirmed it exists, no notice.
@@ -344,7 +344,7 @@ class Diagnostics {
 		$help = [
 			'slug'  => 'media-protection',
 			'short' => __( 'What does this check?', 'nostalgie' ),
-			'long'  => __( 'Imported media lives in uploads/nostalgie/, which a web server would otherwise hand to anyone with the URL. Nostalgie writes an .htaccess deny rule there, and this row reports whether that file is in place and still denying. It is read from disk only. Apache and LiteSpeed honour the file; nginx does not read .htaccess at all, and needs a location block added to the server config by hand, which cannot be verified from here.', 'nostalgie' ),
+			'long'  => __( 'Imported media lives in uploads/nostalgie/, which a web server would otherwise hand to anyone with the URL. Nostalgie writes an .htaccess deny rule there, and this row reports whether that file is in place and still denying. It is read from disk only. Apache and LiteSpeed honour the file, but nginx does not read .htaccess at all and needs a location block added to the server config by hand, which cannot be verified from here.', 'nostalgie' ),
 		];
 
 		switch ( $status['state'] ) {
@@ -359,14 +359,14 @@ class Diagnostics {
 				$row = [
 					'value' => __( 'deny rule missing', 'nostalgie' ),
 					'sev'   => 'error',
-					'note'  => __( 'imported media may be downloadable by anyone with the URL; it is rewritten on the next import, or reactivate the plugin to restore it now', 'nostalgie' ),
+					'note'  => __( 'imported media may be downloadable by anyone with the URL. It is rewritten on the next import, or reactivate the plugin to restore it now', 'nostalgie' ),
 				];
 				break;
 			case 'modified':
 				$row = [
 					'value' => __( 'deny rule edited', 'nostalgie' ),
 					'sev'   => 'warn',
-					'note'  => __( 'uploads/nostalgie/.htaccess exists but no longer refuses access; Nostalgie never overwrites an edited file, so restore the deny by hand or delete the file and reimport', 'nostalgie' ),
+					'note'  => __( 'uploads/nostalgie/.htaccess exists but no longer refuses access. Nostalgie never overwrites an edited file, so restore the deny by hand or delete the file and reimport', 'nostalgie' ),
 				];
 				break;
 			default:
@@ -375,7 +375,7 @@ class Diagnostics {
 				$row = [
 					'value' => __( 'not enforceable by Nostalgie', 'nostalgie' ),
 					'sev'   => 'warn',
-					'note'  => __( 'nginx does not read .htaccess, so imported media is public until a location block for uploads/nostalgie/ is added to the server config; this cannot be checked from PHP', 'nostalgie' ),
+					'note'  => __( 'nginx does not read .htaccess, so imported media is public until a location block for uploads/nostalgie/ is added to the server config. This cannot be checked from PHP', 'nostalgie' ),
 				];
 		}
 
