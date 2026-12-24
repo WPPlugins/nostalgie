@@ -122,3 +122,12 @@
   margin-left: auto;
   margin-right: auto;
 }
+
+.nostalgie-notice {
+  margin: 0 0 0.5em;
+  padding: 0.5em 0.75em;
+  border-left: 4px solid #dba617;
+  background: rgba(219, 166, 23, 0.1);
+  font-size: 0.875em;
+  line-height: 1.4;
+}

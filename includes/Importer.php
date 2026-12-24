@@ -18,6 +18,21 @@ class Importer {
 	// Inside uploads/nostalgie/ so MediaGuard's deny already covers a part-uploaded export.
 	const TMP_SUBDIR = '/nostalgie/_import_tmp';
 
+	/** Seconds a temp upload may sit unused before sweep_temp_uploads() removes it. */
+	const TMP_MAX_AGE = 604800;
+
+	/** Largest export the browser upload takes when NOSTALGIE_UPLOAD_MAX_SIZE is not set: 2 GB. */
+	const UPLOAD_MAX_SIZE_DEFAULT = 2147483648;
+
+	/** A media entry may expand to this many times its size in the ZIP. */
+	const ZIP_EXPAND_RATIO = 10;
+
+	/** Below this expanded size (10 MB) the ratio is not applied. */
+	const ZIP_EXPAND_FLOOR = 10485760;
+
+	/** Largest JSON entry json_entry() reads into memory: 64 MB. */
+	const JSON_ENTRY_MAX = 67108864;
+
 	/**
 	 * Default max chars kept from a tagged place's Description (search-only
 	 * field, never rendered). Aggressive by design: these are Wikipedia-style
@@ -160,10 +175,16 @@ class Importer {
 		// Precondition: trust is_temp only when the path actually sits in the
 		// chunked-upload temp dir, whatever the client claims.
 		$is_temp          = ! empty( $_POST['is_temp'] )
-			&& self::temp_upload_path( $zip_path, wp_upload_dir()['basedir'] . self::TMP_SUBDIR ) !== '';
+			&& self::temp_upload_path( $zip_path, self::temp_dir() ) !== '';
 
 		if ( ! $zip_path ) {
 			wp_send_json_error( [ 'message' => __( 'No path provided.', 'nostalgie' ) ] );
+		}
+
+		// $is_temp is already the server's own verdict that the path sits in
+		// this site's temp-upload dir.
+		if ( ! $is_temp && ! self::may_use_server_paths() ) {
+			wp_send_json_error( [ 'message' => __( 'Only a network administrator can import a file from a server path. Upload the export from this computer instead.', 'nostalgie' ) ], 403 );
 		}
 
 		$resolved = self::local_zip_path( $zip_path );
@@ -207,6 +228,13 @@ class Importer {
 		// Clear out any cancel row whose job never lived to read it (see
 		// sweep_cancels), before this run adds a job of its own.
 		self::sweep_cancels();
+
+		// The sweep ages a temp upload from its last use, so this import's own
+		// ZIP is stamped first.
+		if ( $is_temp ) {
+			touch( $zip_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_touch -- restamps our own temp upload; WP_Filesystem risks an FTP-credential prompt on a background AJAX call
+		}
+		self::sweep_temp_uploads( self::temp_dir(), time() );
 
 		$job_id = sanitize_key( uniqid( 'nostalgie_', true ) );
 		set_transient( $job_id, [
@@ -322,7 +350,7 @@ class Importer {
 			if ( ! empty( $job['is_temp'] ) && file_exists( $job['zip_path'] ) ) {
 				$temp_zip = [
 					'path'          => $job['zip_path'],
-					'relative_path' => 'uploads' . self::TMP_SUBDIR . '/' . basename( $job['zip_path'] ),
+					'relative_path' => self::temp_relative( $job['zip_path'] ),
 				];
 			}
 			Cache::flush();
@@ -477,8 +505,8 @@ class Importer {
 			wp_send_json_error( [ 'message' => __( 'Unauthorized.', 'nostalgie' ) ], 403 );
 		}
 
-		// upload_id ties a session's chunks together; sanitize_key keeps it to
-		// [a-z0-9_-] so it can't escape the temp dir.
+		// upload_id ties a session's chunks together. It never becomes a file
+		// name: upload_file_id() derives that.
 		$upload_id    = isset( $_POST['upload_id'] ) ? sanitize_key( wp_unslash( $_POST['upload_id'] ) ) : '';
 		$index        = isset( $_POST['chunk_index'] ) ? (int) $_POST['chunk_index'] : -1;
 		$total_chunks = isset( $_POST['total_chunks'] ) ? (int) $_POST['total_chunks'] : 0;
@@ -516,18 +544,32 @@ class Importer {
 			wp_send_json_error( [ 'message' => __( 'No chunk received.', 'nostalgie' ) ] );
 		}
 
-		$dir = wp_upload_dir()['basedir'] . self::TMP_SUBDIR;
+		$dir = self::temp_dir();
 		wp_mkdir_p( $dir );
 		// Protect the temp dir on disk (self-heals if a deploy wiped uploads).
 		MediaGuard::write_uploads_htaccess();
 
-		$part = $dir . '/' . $upload_id . '.part';
+		$file_id = self::upload_file_id( $upload_id, get_current_user_id(), wp_salt() );
+		$part    = $dir . '/' . $file_id . '.part';
+
+		// A new upload is the moment to clear out abandoned ones.
+		if ( 0 === $index ) {
+			self::sweep_temp_uploads( $dir, time() );
+		}
 
 		// Absolute offset, not append: makes a re-sent chunk idempotent. Absent
 		// chunk_offset (an older client) falls back to a plain append.
 		$current = file_exists( $part ) ? (int) filesize( $part ) : 0;
 		$offset  = isset( $_POST['chunk_offset'] ) ? (int) $_POST['chunk_offset'] : $current; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- nonce verified via check_ajax_referer at top
 		$offset  = self::chunk_write_offset( $offset, $current );
+		if ( $offset >= 0 && ! self::upload_within_limit( $offset + (int) filesize( $tmp_name ), self::upload_max_size() ) ) {
+			wp_send_json_error( [ 'message' => sprintf(
+				/* translators: 1: a size such as "2 GB", 2: the wp-config constant's name */
+				__( 'This file is larger than the %1$s allowed for a browser upload. Copy it to the server with SFTP and choose it there, or raise %2$s in wp-config.php.', 'nostalgie' ),
+				esc_html( size_format( self::upload_max_size() ) ),
+				'<code>NOSTALGIE_UPLOAD_MAX_SIZE</code>'
+			) ] );
+		}
 		if ( $offset < 0 ) {
 			self::log_upload_failure( 'chunk ' . $index . ' offset past assembled bytes (' . $current . ') [' . $upload_id . ']' );
 			wp_send_json_error( [ 'message' => __( 'Upload out of sync. Reload the page and try again.', 'nostalgie' ) ] );
@@ -556,14 +598,14 @@ class Importer {
 
 		// Final chunk: promote the assembled file to its .zip path.
 		if ( $index + 1 >= $total_chunks ) {
-			$final = $dir . '/' . $upload_id . '.zip';
+			$final = $dir . '/' . $file_id . '.zip';
 			wp_delete_file( $final );
 			rename( $part, $final ); // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- promotes the assembled temp file within our own uploads-owned dir; forcing WP_Filesystem init here risks an FTP-credential prompt breaking a background AJAX call
 			wp_send_json_success( [
 				'done' => true,
 				'path' => $final,
 				// uploads-relative: for display only, meaningless as a full disk path.
-				'relative_path' => 'uploads' . self::TMP_SUBDIR . '/' . basename( $final ),
+				'relative_path' => self::temp_relative( $final ),
 			] );
 		}
 
@@ -580,6 +622,103 @@ class Importer {
 			return -1;
 		}
 		return $requested;
+	}
+
+	/**
+	 * POST: the largest export, in bytes, the browser upload accepts. 0 means
+	 *       no limit. Read from the NOSTALGIE_UPLOAD_MAX_SIZE wp-config
+	 *       constant, a byte count or a shorthand such as '8G'. It bounds only
+	 *       the browser upload: a ZIP already on the server is never measured.
+	 */
+	public static function upload_max_size(): int {
+		if ( ! defined( 'NOSTALGIE_UPLOAD_MAX_SIZE' ) ) {
+			return self::UPLOAD_MAX_SIZE_DEFAULT;
+		}
+		$raw = NOSTALGIE_UPLOAD_MAX_SIZE;
+		return max( 0, is_int( $raw ) ? $raw : (int) wp_convert_hr_to_bytes( (string) $raw ) );
+	}
+
+	/** PRE: $limit is upload_max_size(), 0 for no limit. */
+	public static function upload_within_limit( int $bytes, int $limit ): bool {
+		return $limit <= 0 || $bytes <= $limit;
+	}
+
+	/**
+	 * PRE:  $size and $comp_size are a ZIP entry's expanded and stored sizes.
+	 * POST: false for an entry that expands far beyond what it occupies in the
+	 *       ZIP. Photos and video are already compressed, so a real media
+	 *       entry is about as large stored as expanded. One that claims
+	 *       otherwise is a decompression bomb. ZIP_EXPAND_FLOOR exempts small
+	 *       files, since a flat-colour image does compress many times over.
+	 */
+	public static function entry_expansion_ok( int $size, int $comp_size ): bool {
+		return $size <= max( self::ZIP_EXPAND_FLOOR, $comp_size * self::ZIP_EXPAND_RATIO );
+	}
+
+	/**
+	 * PRE:  $entry is an entry name or index in $zip.
+	 * POST: the entry's bytes, or false when it is absent, declares more than
+	 *       $max bytes, or holds more than it declares. Every JSON read from an
+	 *       export goes through here, never getFromName()/getFromIndex(), which
+	 *       expand an entry whole into memory whatever its size.
+	 */
+	public static function json_entry( \ZipArchive $zip, string|int $entry, int $max = self::JSON_ENTRY_MAX ): string|false {
+		$stat = is_int( $entry ) ? $zip->statIndex( $entry ) : $zip->statName( $entry );
+		if ( ! is_array( $stat ) ) {
+			return false;
+		}
+		$size = (int) $stat['size'];
+		if ( $size > $max ) {
+			if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+				error_log( 'nostalgie import refused, JSON entry declares ' . $size . ' bytes [' . $stat['name'] . ']' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- gated on WP_DEBUG, never runs in production
+			}
+			return false;
+		}
+		if ( $size === 0 ) {
+			return '';
+		}
+		// One byte past the declared size, so an entry that understates it is
+		// caught instead of read in full.
+		$bytes = is_int( $entry ) ? $zip->getFromIndex( $entry, $size + 1 ) : $zip->getFromName( $entry, $size + 1 );
+		return ( is_string( $bytes ) && strlen( $bytes ) <= $size ) ? $bytes : false;
+	}
+
+	/**
+	 * PRE:  $upload_id is the browser's id for one file (its size and
+	 *       modification time), $salt a secret that never leaves the server.
+	 * POST: the temp upload's file name, 32 hex characters. The same file from
+	 *       the same user always maps to the same name, which is what lets
+	 *       handle_upload_probe() find a partial upload to resume. Without
+	 *       $salt the name cannot be derived, so knowing a file's size and
+	 *       date does not locate it on disk. Never add a time or random input:
+	 *       the name would change between attempts and resume would break.
+	 */
+	public static function upload_file_id( string $upload_id, int $user_id, string $salt ): string {
+		return substr( hash_hmac( 'sha256', 'nostalgie_upload|' . $user_id . '|' . $upload_id, $salt ), 0, 32 );
+	}
+
+	/**
+	 * PRE:  $dir is the chunked-upload temp dir, $now Unix seconds.
+	 * POST: every `.part` and `.zip` sitting directly in $dir and unmodified for
+	 *       longer than TMP_MAX_AGE is deleted, and the count returned. Nothing
+	 *       else in $dir is touched. An abandoned upload is a whole export, so
+	 *       it must not outlive its use indefinitely.
+	 */
+	public static function sweep_temp_uploads( string $dir, int $now ): int {
+		$removed = 0;
+		foreach ( @scandir( $dir ) ?: [] as $entry ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- the dir is absent until the first upload
+			$ext = strtolower( pathinfo( $entry, PATHINFO_EXTENSION ) );
+			if ( $ext !== 'part' && $ext !== 'zip' ) {
+				continue;
+			}
+			$full  = $dir . '/' . $entry;
+			$mtime = is_file( $full ) ? (int) filemtime( $full ) : 0;
+			if ( $mtime > 0 && $now - $mtime > self::TMP_MAX_AGE ) {
+				wp_delete_file( $full );
+				$removed++;
+			}
+		}
+		return $removed;
 	}
 
 	/** Precondition: called only from an error branch, never on a normal chunk (would flood the log). */
@@ -602,7 +741,8 @@ class Importer {
 			wp_send_json_error( [ 'message' => __( 'Malformed upload request.', 'nostalgie' ) ] );
 		}
 
-		$part     = wp_upload_dir()['basedir'] . self::TMP_SUBDIR . '/' . $upload_id . '.part';
+		$file_id  = self::upload_file_id( $upload_id, get_current_user_id(), wp_salt() );
+		$part     = self::temp_dir() . '/' . $file_id . '.part';
 		$received = file_exists( $part ) ? (int) filesize( $part ) : 0;
 
 		wp_send_json_success( [ 'received_bytes' => $received ] );
@@ -620,6 +760,16 @@ class Importer {
 		}
 		$real = realpath( $path );
 		return ( $real !== false && is_file( $real ) && is_readable( $real ) ) ? $real : '';
+	}
+
+	/** POST: the chunked-upload temp dir, absolute, no trailing slash. */
+	private static function temp_dir(): string {
+		return wp_upload_dir()['basedir'] . self::TMP_SUBDIR;
+	}
+
+	/** POST: $path's uploads-relative form, for display only. */
+	private static function temp_relative( string $path ): string {
+		return 'uploads' . self::TMP_SUBDIR . '/' . basename( $path );
 	}
 
 	/**
@@ -647,7 +797,7 @@ class Importer {
 		}
 
 		$path = isset( $_POST['path'] ) ? sanitize_text_field( wp_unslash( $_POST['path'] ) ) : '';
-		$path = self::temp_upload_path( $path, wp_upload_dir()['basedir'] . self::TMP_SUBDIR );
+		$path = self::temp_upload_path( $path, self::temp_dir() );
 
 		if ( $path === '' ) {
 			wp_send_json_error( [ 'message' => __( 'That file is not a temporary upload.', 'nostalgie' ) ] );
@@ -663,13 +813,31 @@ class Importer {
 	// -------------------------------------------------------------------------
 	// Server file browser: lists directories + .zip files so the admin can pick
 	// an export already on the server instead of re-uploading it. manage_options
-	// only; grants no new reach beyond what the import field already allows.
+	// plus may_use_server_paths(); grants no new reach beyond what the import
+	// field already allows.
 	// -------------------------------------------------------------------------
+
+	/**
+	 * PRE:  $multisite is is_multisite(), $super_admin is is_super_admin().
+	 * POST: true when the caller may name a path anywhere on the server. On a
+	 *       network, `manage_options` belongs to each site's administrator, who
+	 *       does not own the server: a server path there reaches other sites'
+	 *       uploads, pending exports included. Only a super admin passes. On a
+	 *       single site every `manage_options` holder passes.
+	 */
+	public static function server_paths_allowed( bool $multisite, bool $super_admin ): bool {
+		return ! $multisite || $super_admin;
+	}
+
+	/** PRE: the caller already holds `manage_options`. This narrows it, never replaces it. */
+	public static function may_use_server_paths(): bool {
+		return self::server_paths_allowed( is_multisite(), is_super_admin() );
+	}
 
 	public static function handle_browse(): void {
 		check_ajax_referer( 'nostalgie_import' );
 
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( 'manage_options' ) || ! self::may_use_server_paths() ) {
 			wp_send_json_error( [ 'message' => __( 'Unauthorized.', 'nostalgie' ) ], 403 );
 		}
 
@@ -832,7 +1000,7 @@ class Importer {
 		// posts.json uses a different label_values schema, not the flat array we parse.
 		// Only posts_1.json / posts_2.json … carry the parseable format.
 		for ( $n = 1; ; $n++ ) {
-			$posts_json = $zip->getFromName( "your_instagram_activity/media/posts_{$n}.json" );
+			$posts_json = self::json_entry( $zip, "your_instagram_activity/media/posts_{$n}.json" );
 			if ( $posts_json === false ) {
 				break;
 			}
@@ -856,7 +1024,7 @@ class Importer {
 			}
 		}
 
-		$archived_json = $zip->getFromName( 'your_instagram_activity/media/archived_posts.json' );
+		$archived_json = self::json_entry( $zip, 'your_instagram_activity/media/archived_posts.json' );
 		if ( $archived_json ) {
 			$archived = json_decode( $archived_json, true ) ?? [];
 			foreach ( self::normalize_post_list( $archived['ig_archived_post_media'] ?? [] ) as $post ) {
@@ -916,7 +1084,7 @@ class Importer {
 	 * POST: one queue item per reel, under the same date/media-type filters as the posts loop.
 	 */
 	private static function queue_reels( \ZipArchive $zip, ?int $since, ?int $until, ?string $media_type ): array {
-		$json = $zip->getFromName( 'your_instagram_activity/media/reels.json' );
+		$json = self::json_entry( $zip, 'your_instagram_activity/media/reels.json' );
 		if ( ! $json ) {
 			return [];
 		}
@@ -987,7 +1155,7 @@ class Importer {
 
 	/** Postcondition: returns story/thread/comment counts, for the post-import upsell notice. */
 	private static function count_archive_extras( \ZipArchive $zip ): array {
-		$stories_json = $zip->getFromName( 'your_instagram_activity/media/stories.json' );
+		$stories_json = self::json_entry( $zip, 'your_instagram_activity/media/stories.json' );
 		$stories      = $stories_json
 			? count( ( json_decode( $stories_json, true ) ?? [] )['ig_stories'] ?? [] )
 			: 0;
@@ -997,7 +1165,7 @@ class Importer {
 		for ( $i = 0; $i < $zip->numFiles; $i++ ) {
 			$name = $zip->getNameIndex( $i );
 			if ( preg_match( '#^your_instagram_activity/comments/post_comments_\d+\.json$#', $name ) ) {
-				$comments += count( json_decode( $zip->getFromIndex( $i ), true ) ?? [] );
+				$comments += count( json_decode( self::json_entry( $zip, $i ), true ) ?? [] );
 			} elseif ( preg_match(
 				'#^(your_instagram_activity/messages/(inbox|message_requests)/[^/]+)/message_\d+\.json$#',
 				$name,
@@ -1122,12 +1290,13 @@ class Importer {
 					'post_id'       => $post_id,
 					'attachment_id' => $attachment_id,
 					'uri'           => $uri,
+					'basename'      => basename( $uri ),
 					'type'          => self::is_video_uri( $uri ) ? 'video' : 'photo',
 					'sort_order'    => $i,
 					'width'         => $dims['width'] ?? null,
 					'height'        => $dims['height'] ?? null,
 				],
-				[ '%d', '%d', '%s', '%s', '%d', '%d', '%d' ]
+				[ '%d', '%d', '%s', '%s', '%s', '%d', '%d', '%d' ]
 			);
 
 			// Never `break` here: the posts.json overlay below covers carousels,
@@ -1194,12 +1363,13 @@ class Importer {
 				'post_id'       => $post_id,
 				'attachment_id' => $attachment_id,
 				'uri'           => $uri,
+				'basename'      => basename( $uri ),
 				'type'          => self::is_video_uri( $uri ) ? 'video' : 'photo',
 				'sort_order'    => 0,
 				'width'         => $dims['width'] ?? null,
 				'height'        => $dims['height'] ?? null,
 			],
-			[ '%d', '%d', '%s', '%s', '%d', '%d', '%d' ]
+			[ '%d', '%d', '%s', '%s', '%s', '%d', '%d', '%d' ]
 		);
 
 		$location = null;
@@ -1243,7 +1413,7 @@ class Importer {
 
 	/** Postcondition: returns slug => [name, aliases] from posts.json, keyed by every URI in the entry (a carousel's fbid never appears in posts_1.json). */
 	public static function parse_extra_places( \ZipArchive $zip ): array {
-		$json = $zip->getFromName( 'your_instagram_activity/media/posts.json' );
+		$json = self::json_entry( $zip, 'your_instagram_activity/media/posts.json' );
 		if ( ! $json ) {
 			return [];
 		}
@@ -1348,7 +1518,7 @@ class Importer {
 
 
 	private static function parse_extra_hashtags( \ZipArchive $zip ): array {
-		$json = $zip->getFromName( 'your_instagram_activity/media/posts.json' );
+		$json = self::json_entry( $zip, 'your_instagram_activity/media/posts.json' );
 		if ( ! $json ) {
 			return [];
 		}
@@ -1405,10 +1575,10 @@ class Importer {
 	// -------------------------------------------------------------------------
 
 	private static function parse_account( \ZipArchive $zip ): array {
-		$json    = $zip->getFromName( 'personal_information/personal_information/personal_information.json' );
+		$json    = self::json_entry( $zip, 'personal_information/personal_information/personal_information.json' );
 		$smd     = $json ? ( json_decode( $json, true )['profile_user'][0]['string_map_data'] ?? [] ) : [];
 
-		$profile_json = $zip->getFromName( 'personal_information/personal_information/instagram_profile_information.json' );
+		$profile_json = self::json_entry( $zip, 'personal_information/personal_information/instagram_profile_information.json' );
 		$profile      = $profile_json ? json_decode( $profile_json, true ) : [];
 
 		$is_private = ( ( $smd['Private Account']['value'] ?? '' ) === 'True' );
@@ -1431,7 +1601,8 @@ class Importer {
 	/**
 	 * Precondition: must run for EVERY attachment the importer registers or
 	 * adopts — one left untagged matches no MediaVisibility-scoped query.
-	 * Postcondition: sets the `_nostalgie` marker and the owning account.
+	 * Postcondition: sets the `_nostalgie` marker and the owning account, and
+	 * stores the attachment as `private` (MediaGuard::seal()).
 	 */
 	protected static function mark_imported( int $attachment_id ): void {
 		if ( $attachment_id <= 0 ) {
@@ -1441,6 +1612,7 @@ class Importer {
 		if ( static::$account !== '' ) {
 			update_post_meta( $attachment_id, MediaVisibility::META_ACCOUNT, static::$account );
 		}
+		MediaGuard::seal( $attachment_id );
 	}
 
 	/**
@@ -1683,6 +1855,13 @@ class Importer {
 		// Streamed, not getFromName()'s whole-file-in-memory read: an
 		// uncompressed video would spike PHP's memory to its full size, the
 		// exact out-of-memory a shared host's memory_limit turns fatal.
+		$stat = $zip->statName( $uri );
+		if ( ! is_array( $stat ) || ! self::entry_expansion_ok( (int) $stat['size'], (int) $stat['comp_size'] ) ) {
+			if ( is_array( $stat ) && defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+				error_log( 'nostalgie sideload refused, entry expands ' . (int) $stat['comp_size'] . ' -> ' . (int) $stat['size'] . ' bytes [' . $uri . ']' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- gated on WP_DEBUG, never runs in production
+			}
+			return 0;
+		}
 		$src = $zip->getStream( $uri );
 		if ( ! $src ) {
 			return 0;
@@ -1698,11 +1877,17 @@ class Importer {
 			fclose( $src );
 			return 0;
 		}
-		stream_copy_to_stream( $src, $dst );
+		// One byte past the declared size, so an entry that understates it is
+		// caught here instead of written out in full.
+		$copied = stream_copy_to_stream( $src, $dst, (int) $stat['size'] + 1 );
 		// phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 		fclose( $src );
 		fclose( $dst );
 		// phpcs:enable WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		if ( $copied === false || $copied > (int) $stat['size'] ) {
+			wp_delete_file( $tmp );
+			return 0;
+		}
 
 		$redirect = static function ( array $dirs ) use ( $subdir ): array {
 			$dirs['path']   = $dirs['basedir'] . $subdir;

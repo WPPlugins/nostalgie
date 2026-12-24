@@ -9,6 +9,7 @@ class Diagnostics {
 
 		$sections += [
 			// Base core, both editions.
+			__( 'Media placement', 'nostalgie' )  => self::placement_status(),
 			__( 'AI abilities', 'nostalgie' )     => self::abilities_status(),
 			__( 'Server', 'nostalgie' )           => self::server_info(),
 			__( 'PHP', 'nostalgie' )              => self::php_info(),
@@ -45,6 +46,11 @@ class Diagnostics {
 			echo esc_html( $value );
 			if ( $note !== '' ) {
 				echo ' <span class="nostalgie-diag-note">' . esc_html( $note ) . '</span>';
+			}
+			// Optional text to copy verbatim, such as a server config block.
+			$code = is_array( $row ) ? ( $row['code'] ?? '' ) : '';
+			if ( $code !== '' ) {
+				echo '<pre class="nostalgie-diag-code"><code>' . esc_html( $code ) . '</code></pre>';
 			}
 			echo '</td></tr>';
 		}
@@ -208,6 +214,43 @@ class Diagnostics {
 	 * A registration failure here is silent (wp_register_ability() just returns
 	 * null), so this asks the registry directly rather than trusting the call.
 	 */
+	/** POST: one warning row per page in Shortcode's placement log, or one ok row when it is empty. */
+	private static function placement_status(): array {
+		$help = [
+			'slug'  => 'media-placement',
+			'short' => __( 'Where does the shortcode work?', 'nostalgie' ),
+			'long'  => __( 'Visitors see Nostalgie media placed in a published post or page, a template, or a widget. A shortcode that another plugin or a theme prints elsewhere, such as a product short description, a page-builder header or a custom field, shows only to people who may browse the account. Pages where that happened are listed here. Use the Nostalgie block, or move the shortcode into the page content.', 'nostalgie' ),
+		];
+		$log  = Shortcode::unplaced_renders();
+		if ( ! $log ) {
+			return [
+				__( 'Shortcodes outside content', 'nostalgie' ) => [
+					'value' => __( 'none seen', 'nostalgie' ),
+					'sev'   => 'ok',
+					'help'  => $help,
+				],
+			];
+		}
+
+		$rows = [];
+		foreach ( $log as $i => $entry ) {
+			$label          = isset( $rows[ $entry['path'] ] ) ? $entry['path'] . ' (' . $entry['where'] . ')' : $entry['path'];
+			$rows[ $label ] = [
+				'value' => $entry['where'] === 'template'
+					? __( 'hidden from visitors (printed by a template or theme code)', 'nostalgie' )
+					/* translators: %s: the WordPress filter the shortcode ran under, such as woocommerce_short_description */
+					: sprintf( __( 'hidden from visitors (printed through %s)', 'nostalgie' ), $entry['where'] ),
+				'sev'   => 'warn',
+				/* translators: %s: date and time */
+				'note'  => sprintf( __( 'last seen %s', 'nostalgie' ), wp_date( 'Y-m-d H:i', $entry['seen'] ) ),
+			];
+			if ( $i === 0 ) {
+				$rows[ $label ]['help'] = $help;
+			}
+		}
+		return $rows;
+	}
+
 	private static function abilities_status(): array {
 		global $wp_version;
 
@@ -344,7 +387,7 @@ class Diagnostics {
 		$help = [
 			'slug'  => 'media-protection',
 			'short' => __( 'What does this check?', 'nostalgie' ),
-			'long'  => __( 'Imported media lives in uploads/nostalgie/, which a web server would otherwise hand to anyone with the URL. Nostalgie writes an .htaccess deny rule there, and this row reports whether that file is in place and still denying. It is read from disk only. Apache and LiteSpeed honour the file, but nginx does not read .htaccess at all and needs a location block added to the server config by hand, which cannot be verified from here.', 'nostalgie' ),
+			'long'  => __( 'Imported media lives in uploads/nostalgie/, which a web server would otherwise hand to anyone with the URL. Nostalgie writes an .htaccess deny rule there, and this row reports whether that file is in place and still denying. It is read from disk only. Apache and LiteSpeed honour the file, but nginx does not read .htaccess at all and needs a location block added to the server config by hand, which cannot be verified from here. On nginx this row shows the block to paste.', 'nostalgie' ),
 		];
 
 		switch ( $status['state'] ) {
@@ -372,10 +415,16 @@ class Diagnostics {
 			default:
 				// nginx. The replacement location block lives in server config,
 				// which PHP cannot read, so this is the end of what is knowable.
-				$row = [
+				// The block itself is printed, built from this site's own uploads
+				// path, because nothing else in the package hands it to the admin.
+				$block = MediaGuard::nginx_deny_block( (string) ( wp_upload_dir()['baseurl'] ?? '' ) );
+				$row   = [
 					'value' => __( 'not enforceable by Nostalgie', 'nostalgie' ),
 					'sev'   => 'warn',
-					'note'  => __( 'nginx does not read .htaccess, so imported media is public until a location block for uploads/nostalgie/ is added to the server config. This cannot be checked from PHP', 'nostalgie' ),
+					'note'  => '' !== $block
+						? __( 'nginx does not read .htaccess, so imported media is public until this block is in the server config and nginx is reloaded. Whether it is in place cannot be checked from PHP', 'nostalgie' )
+						: __( 'nginx does not read .htaccess, so imported media is public until a location block denying uploads/nostalgie/ is added to the server config. This cannot be checked from PHP', 'nostalgie' ),
+					'code'  => $block,
 				];
 		}
 

@@ -3,7 +3,7 @@
  * Plugin Name: Nostalgie
  * Plugin URI: https://nostalgie.io
  * Description: Import your Instagram data export into WordPress with posts, captions, dates and emoji intact, and every media file kept private on your own site.
- * Version: 1.4.13
+ * Version: 1.4.14
  * Requires at least: 6.3
  * Requires PHP: 8.0
  * Author: Derek Muico
@@ -42,7 +42,7 @@ if ( defined( 'NOSTALGIE_VERSION' ) ) {
 // sibling loads second.
 define( 'NOSTALGIE_LOADED_FROM', plugin_basename( __FILE__ ) );
 
-define( 'NOSTALGIE_VERSION', '1.4.13' );
+define( 'NOSTALGIE_VERSION', '1.4.14' );
 define( 'NOSTALGIE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'NOSTALGIE_URL', plugin_dir_url( __FILE__ ) );
 // Override in wp-config.php before activation; change requires `wp rewrite flush`.
@@ -113,7 +113,7 @@ function nostalgie_maybe_upgrade(): void {
 	Nostalgie\Schema::ensure_current();
 	// No-op once the legacy site-wide options are gone.
 	Nostalgie\Features::migrate_site_defaults( Nostalgie\Schema::account_usernames() );
-	// Never overwrites an existing file; self-heals a deploy that wiped the dir.
+	// Leaves an edited file alone, and self-heals a deploy that wiped the dir.
 	Nostalgie\MediaGuard::write_uploads_htaccess();
 	flush_rewrite_rules();
 
@@ -207,6 +207,12 @@ Nostalgie\CoreMedia::register();
 // off). Not inside is_admin(): the REST routes aren't an admin request. Delete
 // is deliberately left ungated.
 add_filter( 'map_meta_cap', [ 'Nostalgie\MediaGuard', 'filter_meta_caps' ], 10, 4 );
+
+// Imported attachments are stored private, so no logged-out core surface reads
+// them even with this plugin off. While it runs, these two hand `read_post` and
+// the attachment queries back to the media tier.
+add_filter( 'map_meta_cap', [ 'Nostalgie\MediaGuard', 'filter_read_caps' ], 10, 4 );
+add_filter( 'posts_where', [ 'Nostalgie\MediaGuard', 'filter_private_where' ], 10, 2 );
 
 // Core treats an unattached attachment as published, so wp/v2/media, the
 // attachment page and core oEmbed would each describe imported media to a

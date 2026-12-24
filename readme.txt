@@ -2,9 +2,9 @@
 Contributors: dekuderek
 Tags: instagram, archive, import, media, gallery
 Requires at least: 6.3
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 1.4.13
+Stable tag: 1.4.14
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -144,6 +144,19 @@ The rest are optional:
 
 For example, `[nostalgie post="18094400437317968" layout="grid"]`.
 
+= Where can I put the shortcode? =
+
+Visitors see Nostalgie media placed in a published post or page, a site
+template, or a widget. Anyone who can publish a page also sees its media in the
+editor and in preview, before it goes live.
+
+Elsewhere, such as a product short description, a page-builder header or
+footer, a custom field, or a comment, the media shows only to people allowed to
+browse that account in the Media Library, and visitors see nothing. Logged-in
+editors see a note explaining this, and the Environment tab under Nostalgie lists
+the pages where it happened. Use the Nostalgie block there, or move the
+shortcode into the page content.
+
 = Which export format do I need? =
 
 Choose **JSON** when you request your download from Instagram. Nostalgie reads
@@ -163,6 +176,11 @@ the post's id plus a ready-to-paste block. It sends nothing anywhere and needs n
 API key. The assistant is whatever you've connected to your own site. It requires
 WordPress 6.9 or newer and is simply absent on older versions.
 
+= Does it work on WordPress Multisite? =
+
+Nostalgie is built and tested for a single WordPress site. A Multisite network
+is not a supported setup.
+
 = Does it work with a page cache? =
 
 Media URLs are time-limited, so a full-page cache can serve an expired one and
@@ -176,6 +194,14 @@ Nostalgie media from full-page caching.
 3. The Accounts screen after an import: post/file counts and per-account media access.
 
 == Changelog ==
+
+= 1.4.14 =
+* Security hardening for imported media, the import, and the upload. Updating is recommended for all sites.
+* Change: media from the shortcode or block placed outside a post, page, template or widget shows only to people allowed to browse that account. See "Where can I put the shortcode?" in the FAQ.
+* Change: the browser upload takes exports up to 2 GB. Set NOSTALGIE_UPLOAD_MAX_SIZE in wp-config.php to change the limit.
+* New: on nginx, the Diagnostics screen prints a recommended server rule for imported media.
+* Faster shortcode and block picker on sites with many imported posts.
+* Clearer wording for the Post embeds and Media access settings.
 
 = 1.4.13 =
 * Security: imported photos and videos no longer appear to logged-out visitors in your site's public media listing, on attachment pages, or in embed responses.
@@ -224,6 +250,9 @@ Nostalgie media from full-page caching.
 * Passes the official WordPress Plugin Check tool with no warnings.
 
 == Upgrade Notice ==
+
+= 1.4.14 =
+Security hardening. Recommended for all sites.
 
 = 1.4.13 =
 Keeps imported media out of your site's public media listing and attachment pages. Update soon if your imported accounts are private.

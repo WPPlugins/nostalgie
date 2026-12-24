@@ -236,7 +236,7 @@ class BlockPicker {
 	}
 
 	/**
-	 * PRE: matches `uri LIKE '%/<ref>.%'`, exactly Shortcode::media_ids_from_refs, so the
+	 * PRE: matches `basename LIKE '<ref>.%'`, exactly Shortcode::media_ids_from_refs, so the
 	 * picker and renderer never disagree on which item a ref names. `LIMIT 2` — the caller
 	 * only needs "one owner vs. several", not every post behind a 50-item list.
 	 *
@@ -250,8 +250,8 @@ class BlockPicker {
 		$likes  = [];
 		$params = [];
 		foreach ( $refs as $ref ) {
-			$likes[]  = 'm.uri LIKE %s';
-			$params[] = '%/' . PostSearch::esc_like( $ref ) . '.%';
+			$likes[]  = 'm.basename LIKE %s';
+			$params[] = PostSearch::esc_like( $ref ) . '.%';
 		}
 
 		$where = '( ' . implode( ' OR ', $likes ) . ' )';

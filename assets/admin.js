@@ -144,6 +144,24 @@ jQuery( function ( $ ) {
 		return bytes.toFixed( i ? 1 : 0 ) + ' ' + u[ i ];
 	}
 
+	// '' when the chosen file fits the browser-upload limit (or none is chosen),
+	// else the sentence that sends the admin to SFTP or the wp-config constant.
+	// Asked before anything is uploaded, so nobody watches a progress bar for a
+	// file the server would refuse.
+	function uploadSizeProblem() {
+		var file  = $file.length && $file[0].files ? $file[0].files[0] : null;
+		var limit = nostalgie.max_upload || 0;
+		if ( ! file || ! limit || file.size <= limit ) {
+			return '';
+		}
+		var hasServer = $( '.nostalgie-source-tabs [data-source="server"]' ).length > 0;
+		return 'This file is ' + humanSize( file.size ) + '. A browser upload is limited to ' + humanSize( limit ) + '. ' +
+			( hasServer
+				? 'Copy it to the server with SFTP and pick it under “Choose a file on the server”, or raise '
+				: 'Raise ' ) +
+			'<code>NOSTALGIE_UPLOAD_MAX_SIZE</code> in wp-config.php.';
+	}
+
 	// The server's own error sentence, or `fallback` when it sent none.
 	function serverMsg( res, fallback ) {
 		return ( res && res.data && res.data.message ) || fallback;
@@ -1242,11 +1260,25 @@ jQuery( function ( $ ) {
 			}
 			return;
 		}
+		if ( currentSource() === 'upload' && uploadSizeProblem() ) {
+			showNotice( 'error', uploadSizeProblem() );
+			return;
+		}
 		if ( $confirmModal.length ) {
 			openImportConfirm();
 			return;
 		}
 		beginImport();
+	} );
+
+	// Said as soon as the file is picked, before the admin fills in the rest.
+	$file.on( 'change', function () {
+		var problem = uploadSizeProblem();
+		if ( problem ) {
+			showNotice( 'error', problem );
+		} else {
+			$status.html( '' );
+		}
 	} );
 
 	function beginImport() {

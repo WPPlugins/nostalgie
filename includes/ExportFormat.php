@@ -26,7 +26,7 @@ class ExportFormat {
 	 *         the mapper reads per-axis, plus the classified generation.
 	 */
 	public static function detect( \ZipArchive $zip ): array {
-		$posts_json = $zip->getFromName( self::POSTS_JSON );
+		$posts_json = Importer::json_entry( $zip, self::POSTS_JSON );
 
 		$signals = [
 			// A substring test, not a parse: this runs before the queue is built

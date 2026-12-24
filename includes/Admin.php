@@ -203,6 +203,9 @@ class Admin {
 			// uploader clamps its slice size to this so a chunk never exceeds the cap
 			// (which PHP rejects by dropping $_FILES → "No chunk received.").
 			'max_chunk'      => self::max_upload_bytes(),
+			// Largest export the browser upload takes, 0 for no limit. The
+			// server enforces the same figure on every chunk.
+			'max_upload'     => Importer::upload_max_size(),
 		];
 		// No teaser_action here any more: the post-import teaser is rendered
 		// server-side by import_result_notice() after the import redirect, so the
@@ -857,7 +860,7 @@ class Admin {
 										<?php
 										echo wp_kses_post( self::info_note(
 											'media-access-' . $username,
-											__( 'Decides which of this site’s users may browse this account’s imported media in the Media Library, the block picker, and the find-post ability. The owner is the user who imported the account and always keeps access, and administrators always have it too. It does not affect media already placed in a post or page, or anything the app publishes.', 'nostalgie' )
+											__( 'Decides which of this site’s users may browse this account’s imported media in the Media Library, the block picker, and the find-post ability. The owner is the user who imported the account and always keeps access, and administrators always have it too. It does not hide media already placed on a published post or page, which stays visible to that page’s visitors, or anything the app publishes.', 'nostalgie' )
 										) );
 										?>
 									</span>
@@ -1066,10 +1069,18 @@ class Admin {
 				</h3>
 
 				<div class="nostalgie-import-form">
+					<?php
+					// A site administrator on a network gets the upload source
+					// alone, with no tabs to choose between. The server refuses a
+					// server path from them regardless.
+					$server_source = Importer::may_use_server_paths();
+					?>
+					<?php if ( $server_source ) : ?>
 					<nav class="nav-tab-wrapper nostalgie-source-tabs">
 						<a href="#" class="nav-tab nav-tab-active" data-source="upload"><?php esc_html_e( 'Upload from this computer', 'nostalgie' ); ?></a>
 						<a href="#" class="nav-tab" data-source="server"><?php esc_html_e( 'Choose a file on the server', 'nostalgie' ); ?></a>
 					</nav>
+					<?php endif; ?>
 
 					<!-- Upload source -->
 					<div class="nostalgie-source-pane" data-pane="upload">
@@ -1082,6 +1093,7 @@ class Admin {
 					</div>
 
 					<!-- Server-browse source -->
+					<?php if ( $server_source ) : ?>
 					<div class="nostalgie-source-pane" data-pane="server" style="display:none;">
 						<div class="nostalgie-browser">
 							<div class="nostalgie-browser-path">
@@ -1096,6 +1108,7 @@ class Admin {
 							</p>
 						</div>
 					</div>
+					<?php endif; ?>
 
 				</div>
 

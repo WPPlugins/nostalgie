@@ -612,6 +612,12 @@ class MediaLibrary {
 		if ( $mime !== '' ) {
 			$query->set( 'post_mime_type', $mime );
 		}
+
+		// Imports are stored private, which core's own status list admits only
+		// for read_private_posts.
+		$widened = MediaGuard::with_private_imports( [ 'post_status' => $query->get( 'post_status' ) ] );
+		$query->set( 'post_status', $widened['post_status'] );
+		$query->set( MediaGuard::QUERY_FLAG, true );
 	}
 
 	/**
@@ -655,7 +661,9 @@ class MediaLibrary {
 		if ( $mime !== '' ) {
 			$args['post_mime_type'] = $mime;
 		}
-		return $args;
+		// Imports are stored private, which core's own status list admits only
+		// for read_private_posts.
+		return MediaGuard::with_private_imports( $args );
 	}
 
 	/**

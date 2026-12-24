@@ -4,7 +4,7 @@ namespace Nostalgie;
 class Schema {
 
 	/** Bump whenever create()'s definitions change. */
-	public const SCHEMA_VERSION = 9;
+	public const SCHEMA_VERSION = 11;
 
 	/** Option key holding the schema version create() last ran for. */
 	private const VERSION_OPTION = 'nostalgie_schema_version';
@@ -59,6 +59,7 @@ CREATE TABLE {$p}nostalgie_posts (
   location_hidden tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY  (id),
   KEY taken_at (taken_at),
+  KEY account_taken_at (account, taken_at),
   UNIQUE KEY source (account, source_uri(191), format),
   KEY location_name_id (location_name_id)
 ) $c;
@@ -83,12 +84,14 @@ CREATE TABLE {$p}nostalgie_post_media (
   post_id bigint(20) unsigned NOT NULL,
   attachment_id bigint(20) unsigned NOT NULL DEFAULT 0,
   uri varchar(500) NOT NULL DEFAULT '',
+  basename varchar(191) NOT NULL DEFAULT '',
   type varchar(10) NOT NULL DEFAULT 'photo',
   sort_order smallint(5) unsigned NOT NULL DEFAULT 0,
   width smallint(5) unsigned DEFAULT NULL,
   height smallint(5) unsigned DEFAULT NULL,
   PRIMARY KEY  (id),
-  KEY post_id (post_id)
+  KEY post_id (post_id),
+  KEY basename (basename)
 ) $c;
 CREATE TABLE {$p}nostalgie_hashtags (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -136,6 +139,7 @@ CREATE TABLE {$p}nostalgie_messages (
   PRIMARY KEY  (id),
   KEY thread_id (thread_id),
   KEY sent_at (sent_at),
+  KEY thread_sent_at (thread_id, sent_at),
   KEY share_target (share_target_uri)
 ) $c;
 CREATE TABLE {$p}nostalgie_message_photos (
@@ -194,8 +198,10 @@ CREATE TABLE {$p}nostalgie_geonames (
 		dbDelta( $sql );
 		self::ensure_unique_keys();
 		self::backfill_thread_keys();
+		self::backfill_media_basenames();
 		self::backfill_media_meta();
 		self::backfill_media_account();
+		self::seal_imported_media();
 		// Migration: stories moved into nostalgie_posts as format='story'.
 		$stories_table = $p . 'nostalgie_stories';
 		$wpdb->query( $wpdb->prepare( "DROP TABLE IF EXISTS %i", $stories_table ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- custom nostalgie table with no core API; values are bound via prepare(), and this admin/CLI/import query is intentionally uncached
@@ -217,6 +223,18 @@ CREATE TABLE {$p}nostalgie_geonames (
 			 SET thread_key = SUBSTRING_INDEX(thread_path, '_', -1)
 			 WHERE thread_key = '' AND SUBSTRING_INDEX(thread_path, '_', -1) REGEXP '^[0-9]+$'",
 			$threads_table
+		) );
+	}
+
+	/**
+	 * POST: every media row with a uri carries its basename. Idempotent (only
+	 * touches empty ones), so it rides every dbDelta run.
+	 */
+	private static function backfill_media_basenames(): void {
+		global $wpdb;
+		$wpdb->query( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom nostalgie table with no core API; values are bound via prepare(), and this admin/CLI/import query is intentionally uncached
+			"UPDATE %i SET basename = SUBSTRING_INDEX(uri, '/', -1) WHERE basename = '' AND uri <> ''",
+			$wpdb->prefix . 'nostalgie_post_media'
 		) );
 	}
 
@@ -280,6 +298,28 @@ CREATE TABLE {$p}nostalgie_geonames (
 		// serving the pre-migration values for these attachments.
 		if ( function_exists( 'wp_cache_supports' ) && wp_cache_supports( 'flush_group' ) ) {
 			wp_cache_flush_group( 'post_meta' );
+		}
+	}
+
+	/**
+	 * POST: every attachment carrying the `_nostalgie` marker has post_status
+	 * MediaGuard::STATUS, so core keeps it from a logged-out caller even while
+	 * this plugin is off. Set-based and idempotent, like the backfills around
+	 * it. Importer::mark_imported() seals each file going forward.
+	 */
+	private static function seal_imported_media(): void {
+		global $wpdb;
+		$wpdb->query( $wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one set-based status update over core tables; the posts cache group is flushed below
+			"UPDATE %i p JOIN %i m ON m.post_id = p.ID AND m.meta_key = %s
+			    SET p.post_status = %s
+			  WHERE p.post_type = 'attachment' AND p.post_status = 'inherit'",
+			$wpdb->posts,
+			$wpdb->postmeta,
+			'_nostalgie',
+			MediaGuard::STATUS
+		) );
+		if ( function_exists( 'wp_cache_supports' ) && wp_cache_supports( 'flush_group' ) ) {
+			wp_cache_flush_group( 'posts' );
 		}
 	}
 

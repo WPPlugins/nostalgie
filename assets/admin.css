@@ -89,6 +89,14 @@
   font-size: 12px;
   margin-left: 0.25em;
 }
+.nostalgie-diagnostics .nostalgie-diag-code {
+  margin: 0.5em 0 0;
+  padding: 0.5em 0.75em;
+  overflow-x: auto;
+  background: rgba(0, 0, 0, 0.05);
+  font-size: 12px;
+  user-select: all;
+}
 
 .nostalgie-settings-tabs {
   margin-bottom: 1.5em;

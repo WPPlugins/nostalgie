@@ -130,9 +130,12 @@ class Shortcode {
 	 */
 	public static function render( $atts ): string {
 		$atts  = is_array( $atts ) ? $atts : [];
-		$built = self::build( $atts );
+		$built = self::build( $atts, false );
 		if ( $built === null ) {
 			return '';
+		}
+		if ( $built['html'] === '' ) {
+			return $built['notice'];
 		}
 
 		$classes = $built['classes'];
@@ -141,7 +144,7 @@ class Shortcode {
 			$classes[] = $align;
 		}
 
-		return '<div class="' . esc_attr( implode( ' ', $classes ) ) . '"'
+		return $built['notice'] . '<div class="' . esc_attr( implode( ' ', $classes ) ) . '"'
 			. ( $built['style'] !== '' ? ' style="' . esc_attr( $built['style'] ) . '"' : '' )
 			. '>' . $built['html'] . '</div>';
 	}
@@ -151,9 +154,12 @@ class Shortcode {
 	 * align/className silently do nothing on the front end.
 	 */
 	public static function render_block( $attributes = [], $content = '', $block = null ): string {
-		$built = self::build( is_array( $attributes ) ? $attributes : [] );
+		$built = self::build( is_array( $attributes ) ? $attributes : [], true );
 		if ( $built === null ) {
 			return '';
+		}
+		if ( $built['html'] === '' ) {
+			return $built['notice'];
 		}
 		$class = implode( ' ', $built['classes'] );
 
@@ -162,22 +168,24 @@ class Shortcode {
 			if ( $built['style'] !== '' ) {
 				$extra['style'] = $built['style'];
 			}
-			return '<div ' . get_block_wrapper_attributes( $extra ) . '>'
+			return $built['notice'] . '<div ' . get_block_wrapper_attributes( $extra ) . '>'
 				. $built['html'] . '</div>';
 		}
-		return '<div class="' . esc_attr( $class ) . '"'
+		return $built['notice'] . '<div class="' . esc_attr( $class ) . '"'
 			. ( $built['style'] !== '' ? ' style="' . esc_attr( $built['style'] ) . '"' : '' )
 			. '>' . $built['html'] . '</div>';
 	}
 
 	/**
-	 * POST: null when nothing resolves (no wrapper emitted). Style string ends
-	 * with a semicolon — get_block_wrapper_attributes() concatenates it with
-	 * the supports layer's.
+	 * POST: null when nothing resolves and there is no notice. Otherwise `html`
+	 * is the media ('' when every file was held back), `notice` the editor-only
+	 * notice that goes BEFORE the wrapper (inside it, a carousel would make it
+	 * a slide), and `style` ends with a semicolon, since
+	 * get_block_wrapper_attributes() concatenates it with the supports layer's.
 	 *
-	 * @return array{html:string,classes:string[],style:string}|null
+	 * @return array{html:string,classes:string[],style:string,notice:string}|null
 	 */
-	private static function build( array $atts ): ?array {
+	private static function build( array $atts, bool $as_block ): ?array {
 		$atts = shortcode_atts(
 			[
 				'id'       => '',
@@ -270,6 +278,10 @@ class Shortcode {
 			$ids = self::post_media_ids( $atts['post'], $atts['account'] );
 		}
 
+		$resolved = count( $ids );
+		$ids      = array_values( array_filter( $ids, static fn( int $aid ): bool => self::may_mint( $aid, $as_block ) ) );
+		$notice   = self::notice( self::placed( $as_block ), $resolved - count( $ids ), $ids );
+
 		$out   = '';
 		$count = 0;
 		foreach ( $ids as $aid ) {
@@ -280,7 +292,7 @@ class Shortcode {
 			}
 		}
 		if ( $out === '' ) {
-			return null;
+			return $notice === '' ? null : [ 'html' => '', 'classes' => [], 'style' => '', 'notice' => $notice ];
 		}
 
 		$classes = $base_classes;
@@ -289,7 +301,210 @@ class Shortcode {
 			$classes[] = $layout;
 		}
 
-		return [ 'html' => $out, 'classes' => $classes, 'style' => $style ];
+		return [ 'html' => $out, 'classes' => $classes, 'style' => $style, 'notice' => $notice ];
+	}
+
+	/**
+	 * The one place a render asks whether it may mint a URL for an imported
+	 * file. CoreMedia's render-time repair asks here too.
+	 *
+	 * POST: true when this render is one an entitled user placed (placed()),
+	 * which is implicit allow, or when the current viewer may browse the file's
+	 * account anyway. Published content, and anything its viewer could publish,
+	 * is therefore never gated on the tier.
+	 */
+	public static function may_mint( int $aid, bool $as_block ): bool {
+		return self::placed( $as_block ) || MediaVisibility::may_view_attachment( $aid );
+	}
+
+	/**
+	 * Whether this render is one an entitled user placed, so implicit allow
+	 * applies and every resolved file is minted. The entitled user is whoever
+	 * may publish: placing the shortcode on a published page is the decision
+	 * to expose that media, whatever the account's is_public flag or media
+	 * tier say, so a viewer who could publish the content may also see it
+	 * before it is published.
+	 *
+	 * POST: true for
+	 *   - a published, unprotected post's `the_content`;
+	 *   - any other post's `the_content` (draft, pending, future, private,
+	 *     a preview) when the current viewer may edit that post and publish
+	 *     its type;
+	 *   - a REST render outside `the_content` (the editor's block renderer)
+	 *     when the current viewer may publish posts;
+	 *   - the block outside any `the_content` and outside REST, which is a
+	 *     template, template part or block widget, all of which only a user
+	 *     with edit_theme_options writes;
+	 *   - the shortcode inside a widget's text, outside REST.
+	 * False everywhere else, a contributor's draft and any text another plugin
+	 * runs shortcodes over (a comment above all) included. Never widen the
+	 * shortcode's list to "any filter": whoever wrote that text is unknown, and
+	 * a comment would mint as freely as a page.
+	 */
+	protected static function placed( bool $as_block ): bool {
+		if ( doing_filter( 'the_content' ) ) {
+			$post = get_post();
+			if ( ! $post instanceof \WP_Post || post_password_required( $post ) ) {
+				return false;
+			}
+			return $post->post_status === 'publish' || self::viewer_may_publish( $post );
+		}
+		if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
+			return current_user_can( 'publish_posts' );
+		}
+		return $as_block
+			|| doing_filter( 'widget_text' )
+			|| doing_filter( 'widget_text_content' )
+			|| doing_filter( 'widget_block_content' );
+	}
+
+	/** POST: true when the current viewer may edit $post and publish its post type. */
+	private static function viewer_may_publish( \WP_Post $post ): bool {
+		$type = get_post_type_object( $post->post_type );
+		return $type !== null
+			&& current_user_can( 'edit_post', $post->ID )
+			&& current_user_can( $type->cap->publish_posts );
+	}
+
+	/** Option holding the placement log Diagnostics shows. Never autoloaded. */
+	public const UNPLACED_OPTION = 'nostalgie_unplaced_renders';
+
+	/** Most entries the placement log keeps, newest first. */
+	private const UNPLACED_MAX = 10;
+
+	/**
+	 * Where this render sits, for the notices and the placement log.
+	 *
+	 * POST: 'content' inside `the_content` or a REST render, 'comment' inside
+	 * comment text, 'elsewhere' for anything else (a plugin's own field, a
+	 * theme template, a builder template).
+	 */
+	private static function context(): string {
+		if ( doing_filter( 'the_content' ) || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+			return 'content';
+		}
+		if ( doing_filter( 'comment_text' ) || doing_filter( 'get_comment_text' ) ) {
+			return 'comment';
+		}
+		return 'elsewhere';
+	}
+
+	/**
+	 * The notice printed before the media, for logged-in users with edit_posts
+	 * only. It says why, never what: no file, account or count.
+	 *
+	 * PRE:  $placed is placed() for this render, $held the number of resolved
+	 *       files may_mint() refused, $shown the attachment ids it kept.
+	 * POST: escaped markup, or '' for every other viewer and every render that
+	 *       needs no explanation. An 'elsewhere' render is also recorded in
+	 *       the placement log, whoever is viewing, since its visitors see
+	 *       nothing and the site owner may never look at it logged in.
+	 *
+	 * @param int[] $shown
+	 */
+	private static function notice( bool $placed, int $held, array $shown ): string {
+		$context = $placed ? 'placed' : self::context();
+		if ( $context === 'elsewhere' && ( $held > 0 || $shown ) ) {
+			self::record_unplaced();
+		}
+		if ( ! function_exists( 'is_user_logged_in' ) || ! is_user_logged_in() || ! current_user_can( 'edit_posts' ) ) {
+			return '';
+		}
+
+		$message = '';
+		if ( $context === 'placed' ) {
+			if ( $shown && self::before_publication() && self::from_private_account( $shown ) ) {
+				$message = __( 'This account is marked private. Publishing this page shows these photos and videos to everyone who can see it.', 'nostalgie' );
+			}
+		} elseif ( $context === 'content' ) {
+			if ( $held > 0 ) {
+				$message = __( 'Nostalgie media stays hidden here until someone who can publish this page publishes it.', 'nostalgie' );
+			}
+		} elseif ( $held > 0 || $shown ) {
+			$message = __( 'Visitors do not see this Nostalgie media. In this spot it is shown only to people who may browse its account. Use the Nostalgie block, or put the shortcode in a post or page.', 'nostalgie' );
+		}
+
+		return $message === '' ? '' : '<p class="nostalgie-notice" role="note">' . esc_html( $message ) . '</p>';
+	}
+
+	/** POST: true while the viewer is looking at content not yet published: the editor, or a preview. */
+	private static function before_publication(): bool {
+		if ( doing_filter( 'the_content' ) ) {
+			$post = get_post();
+			return $post instanceof \WP_Post && $post->post_status !== 'publish';
+		}
+		return defined( 'REST_REQUEST' ) && REST_REQUEST;
+	}
+
+	/**
+	 * POST: true when any of $aids came from an account whose `is_public` is
+	 * off.
+	 *
+	 * @param int[] $aids
+	 */
+	private static function from_private_account( array $aids ): bool {
+		global $wpdb;
+		$accounts = [];
+		foreach ( $aids as $aid ) {
+			$account = (string) get_post_meta( $aid, MediaVisibility::META_ACCOUNT, true );
+			if ( $account !== '' ) {
+				$accounts[ $account ] = true;
+			}
+		}
+		$table = $wpdb->prefix . 'nostalgie_accounts';
+		foreach ( array_keys( $accounts ) as $account ) {
+			// One query per account: a shortcode almost always resolves a single one.
+			$public = $wpdb->get_var( $wpdb->prepare( 'SELECT is_public FROM %i WHERE username = %s', $table, $account ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom nostalgie table with no core API; values are bound via prepare()
+			if ( $public !== null && (int) $public === 0 ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * POST: the placement log holds this request's path and the filter the
+	 * shortcode ran under ('template' when none), stamped now. Written only for
+	 * a new entry or one last seen over a day ago, so a busy page costs one
+	 * write a day. Keeps the newest UNPLACED_MAX entries, never autoloaded.
+	 */
+	private static function record_unplaced(): void {
+		if ( is_admin() || ! isset( $_SERVER['REQUEST_URI'] ) ) {
+			return;
+		}
+		$path = (string) wp_parse_url( esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ), PHP_URL_PATH );
+		if ( $path === '' ) {
+			return;
+		}
+		$filter = current_filter();
+		$where  = is_string( $filter ) && $filter !== '' ? sanitize_key( $filter ) : 'template';
+		$key    = md5( $path . '|' . $where );
+		$log    = get_option( self::UNPLACED_OPTION, [] );
+		$log    = is_array( $log ) ? $log : [];
+		$now    = time();
+		if ( isset( $log[ $key ]['seen'] ) && $now - (int) $log[ $key ]['seen'] < DAY_IN_SECONDS ) {
+			return;
+		}
+		$log[ $key ] = [ 'path' => $path, 'where' => $where, 'seen' => $now ];
+		uasort( $log, static fn( $a, $b ) => (int) ( $b['seen'] ?? 0 ) <=> (int) ( $a['seen'] ?? 0 ) );
+		update_option( self::UNPLACED_OPTION, array_slice( $log, 0, self::UNPLACED_MAX, true ), false );
+	}
+
+	/**
+	 * POST: the placement log, newest first, each entry
+	 * [ 'path' => string, 'where' => string, 'seen' => int ].
+	 *
+	 * @return array<int,array{path:string,where:string,seen:int}>
+	 */
+	public static function unplaced_renders(): array {
+		$log = get_option( self::UNPLACED_OPTION, [] );
+		$out = [];
+		foreach ( is_array( $log ) ? $log : [] as $entry ) {
+			if ( is_array( $entry ) && isset( $entry['path'], $entry['where'], $entry['seen'] ) ) {
+				$out[] = [ 'path' => (string) $entry['path'], 'where' => (string) $entry['where'], 'seen' => (int) $entry['seen'] ];
+			}
+		}
+		return $out;
 	}
 
 	/**
@@ -374,8 +589,9 @@ class Shortcode {
 	}
 
 	/**
-	 * POST: order preserved. Matching anchors on the path separator so a short
-	 * ref cannot match the tail of a longer id.
+	 * POST: order preserved. Matching is a prefix of the indexed basename, so a
+	 * short ref cannot match the tail of a longer id. Never match on `uri`: a
+	 * leading wildcard scans the whole media table.
 	 *
 	 * @param string[] $refs
 	 * @return int[] current attachment ids
@@ -392,8 +608,8 @@ class Shortcode {
 		$likes  = [];
 		$params = [];
 		foreach ( $refs as $ref ) {
-			$likes[]  = 'm.uri LIKE %s';
-			$params[] = '%/' . $wpdb->esc_like( $ref ) . '.%';
+			$likes[]  = 'm.basename LIKE %s';
+			$params[] = $wpdb->esc_like( $ref ) . '.%';
 		}
 		$where = '( ' . implode( ' OR ', $likes ) . ' )';
 

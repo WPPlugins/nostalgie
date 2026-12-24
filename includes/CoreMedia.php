@@ -25,9 +25,11 @@ namespace Nostalgie;
  *     minted fresh per request. That is precisely what the block/shortcode do,
  *     and it is why the frozen-URL objection above does not apply here.
  *
- * Both editions, and never gated, the same rule as the shortcode: these are
- * pages that were already published, and a guard belongs on what a user is
- * doing NOW, not on what was already done.
+ * Both editions, under the shortcode's mint rule (Shortcode::may_mint()): a
+ * published page is an already-made decision and mints for every visitor, a
+ * draft mints for a viewer who could publish it, and anything else mints only
+ * for a viewer who may browse the file's account. Otherwise a contributor
+ * could mint a URL to any import by typing `wp-image-<id>` into a draft.
  *
  * Two rewrites, because core content carries the reference in two shapes:
  *
@@ -50,7 +52,7 @@ class CoreMedia {
 	/** Core's class convention for "this img is attachment N". */
 	private const ID_CLASS = 'wp-image-';
 
-	/** Resolved raw-URL → gated-URL map, per request (a gallery repeats). */
+	/** Resolved raw URL → [ attachment id, gated URL ], per request (a gallery repeats). */
 	private static array $by_url = [];
 
 	/**
@@ -66,26 +68,35 @@ class CoreMedia {
 	 * substring tests so a page of ordinary blocks pays almost nothing, the
 	 * first catches core's `wp-image-<id>` convention, the second any raw URL
 	 * into the imported-media directory.
+	 *
+	 * PRE: only a reference in the block's OWN saved markup (`innerHTML`) is
+	 * rewritten. A wrapper such as core/post-content or core/comment-content
+	 * renders text from elsewhere into its output, and that text was already
+	 * judged where it was written (a draft's content inside its own
+	 * `the_content`) or was never placed by an entitled user at all (a raw
+	 * uploads URL typed into a comment). Rewriting it again here, outside
+	 * `the_content`, would mint as if a template had placed it.
 	 */
 	public static function filter_block( $content, $block = [] ) {
 		if ( ! is_string( $content ) || $content === '' ) {
 			return $content;
 		}
+		$own = is_array( $block ) ? (string) ( $block['innerHTML'] ?? '' ) : '';
 
-		$has_class = strpos( $content, self::ID_CLASS ) !== false;
+		$has_class = strpos( $own, self::ID_CLASS ) !== false && strpos( $content, self::ID_CLASS ) !== false;
 		$base      = self::uploads_base();
-		$has_url   = $base !== '' && strpos( $content, $base ) !== false;
+		$has_url   = $base !== '' && strpos( $own, $base ) !== false && strpos( $content, $base ) !== false;
 		if ( ! $has_class && ! $has_url ) {
 			return $content;
 		}
 
 		if ( $has_class ) {
-			$content = self::regate_images( $content );
+			$content = self::regate_images( $content, $own );
 		}
 		// Re-test: the image pass replaces raw URLs with gated ones, so what is
 		// left here is what it did not reach (anchors, <video>, <audio>).
-		return ( $base !== '' && strpos( $content, $base ) !== false )
-			? self::regate_urls( $content, $base )
+		return ( $has_url && strpos( $content, $base ) !== false )
+			? self::regate_urls( $content, $base, $own )
 			: $content;
 	}
 
@@ -94,7 +105,7 @@ class CoreMedia {
 	 * imported media. Non-nostalgie images are left exactly as they were, so
 	 * this is invisible on a page that mixes ordinary and imported media.
 	 */
-	private static function regate_images( string $html ): string {
+	private static function regate_images( string $html, string $own ): string {
 		if ( ! class_exists( '\WP_HTML_Tag_Processor' ) ) {
 			return $html; // Never at the WP floor; defensive only.
 		}
@@ -105,7 +116,10 @@ class CoreMedia {
 		while ( $tags->next_tag( 'IMG' ) ) {
 			$class = (string) $tags->get_attribute( 'class' );
 			$aid   = self::attachment_id_from_class( $class );
-			if ( $aid === 0 || ! self::is_nostalgie_media( $aid ) ) {
+			if ( $aid === 0
+				|| ! preg_match( '/\\b' . self::ID_CLASS . $aid . '\\b/', $own )
+				|| ! self::is_nostalgie_media( $aid )
+				|| ! Shortcode::may_mint( $aid, true ) ) {
 				continue;
 			}
 			$url = Shortcode::media_url( $aid, self::size_from_class( $class ) );
@@ -141,7 +155,7 @@ class CoreMedia {
 	 * map, or a file no longer in the library) are left alone: they 403 exactly
 	 * as they do today, which is the status quo rather than a new failure.
 	 */
-	private static function regate_urls( string $html, string $base ): string {
+	private static function regate_urls( string $html, string $base, string $own ): string {
 		if ( ! class_exists( '\WP_HTML_Tag_Processor' ) ) {
 			return $html; // Never at the WP floor; defensive only.
 		}
@@ -155,7 +169,7 @@ class CoreMedia {
 			// can carry a raw uploads URL a browser would fetch directly.
 			foreach ( [ 'src', 'href', 'poster' ] as $attr ) {
 				$val = $tags->get_attribute( $attr );
-				if ( ! is_string( $val ) || strpos( $val, $base ) === false ) {
+				if ( ! is_string( $val ) || strpos( $val, $base ) === false || strpos( $own, $val ) === false ) {
 					continue;
 				}
 				$gated = self::gated_url_for_raw( $val );
@@ -176,7 +190,7 @@ class CoreMedia {
 			// rather than an <img>, so its URL lives in the style attribute.
 			$style = $tags->get_attribute( 'style' );
 			if ( is_string( $style ) && strpos( $style, $base ) !== false ) {
-				$new = self::regate_css_urls( $style, $base );
+				$new = self::regate_css_urls( $style, $base, $own );
 				if ( $new !== $style ) {
 					$tags->set_attribute( 'style', $new );
 					$touched = true;
@@ -194,11 +208,11 @@ class CoreMedia {
 	 * the URLs. The delimiter set stops at anything that ends a URL in CSS; `)`
 	 * is in it so a `url(…)` match does not swallow the closing paren.
 	 */
-	private static function regate_css_urls( string $css, string $base ): string {
+	private static function regate_css_urls( string $css, string $base, string $own ): string {
 		return (string) preg_replace_callback(
 			'#' . preg_quote( $base, '#' ) . '[^"\'\s<>()\\\\]+#',
-			static function ( $m ) {
-				$gated = self::gated_url_for_raw( $m[0] );
+			static function ( $m ) use ( $own ) {
+				$gated = strpos( $own, $m[0] ) !== false ? self::gated_url_for_raw( $m[0] ) : '';
 				return $gated !== '' ? $gated : $m[0];
 			},
 			$css
@@ -211,17 +225,14 @@ class CoreMedia {
 	 * of URLs across its items, and attachment_url_to_postid() is a query.
 	 */
 	private static function gated_url_for_raw( string $raw ): string {
-		if ( isset( self::$by_url[ $raw ] ) ) {
-			return self::$by_url[ $raw ];
+		if ( ! isset( self::$by_url[ $raw ] ) ) {
+			$aid                  = (int) attachment_url_to_postid( $raw );
+			self::$by_url[ $raw ] = [ $aid, ( $aid > 0 && self::is_nostalgie_media( $aid ) ) ? Shortcode::media_url( $aid ) : '' ];
 		}
-
-		$aid   = (int) attachment_url_to_postid( $raw );
-		$gated = ( $aid > 0 && self::is_nostalgie_media( $aid ) )
-			? Shortcode::media_url( $aid )
-			: '';
-
-		self::$by_url[ $raw ] = $gated;
-		return $gated;
+		[ $aid, $gated ] = self::$by_url[ $raw ];
+		// Asked per call, never cached: one request can render a published page
+		// and a draft, and only the first is placed.
+		return ( $gated !== '' && Shortcode::may_mint( $aid, true ) ) ? $gated : '';
 	}
 
 	/**

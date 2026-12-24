@@ -58,7 +58,7 @@ class ImportDisclosure {
 			case 'nginx':
 				return [
 					'title' => __( 'nginx ignores the rule that keeps imported files private', 'nostalgie' ),
-					'body'  => __( 'Nostalgie denies direct access to its uploads folder with an .htaccess file, which nginx does not read. Until the matching location block is in the nginx configuration, anyone who guesses a URL can read every file this import writes, private accounts included. The block to paste is in the plugin documentation.', 'nostalgie' ),
+					'body'  => __( 'Nostalgie denies direct access to its uploads folder with an .htaccess file, which nginx does not read. Until the matching location block is in the nginx configuration, anyone who guesses a URL can read every file this import writes, private accounts included. The block to paste is on the Diagnostics tab, under Media protection.', 'nostalgie' ),
 				];
 
 			case 'messages':

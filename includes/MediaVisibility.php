@@ -37,7 +37,10 @@ namespace Nostalgie;
  * DISCOVERY, i.e. what a user is reaching for now. Gating serving on it would
  * break a live page whenever an admin narrowed a tier, and would contradict the
  * implicit-allow model the shortcode and block are built on, where placing the
- * block IS the decision to expose that media.
+ * block IS the decision to expose that media. The one caller on a render path
+ * is Shortcode::may_mint(), and only for a render no one who may publish
+ * placed (a contributor's draft, a comment), which is discovery by another
+ * route.
  *
  * The rule, normalize() and in_clause() are pure and WordPress-free, so
  * tests/MediaVisibilityTest.php drives the whole matrix (same pattern as
